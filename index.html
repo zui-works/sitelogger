@@ -146,7 +146,15 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
 /* 観測表は「横にスクロールする枠」。ページ全体の縦スクロールと見分けがつかない
    という声があったので、外枠で囲い、測点列を左に固定し、見出し行は画面上部に
    浮かせて追従させる（#obs-hd-float）。 */
-.tbl-wrap{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch;
+/* overflow-x だけを指定すると縦方向も自動でスクロール領域になり、枠の中で
+   縦になぞったときページが素直に動かない（指がこの枠に吸われる）。
+   表は枠の高さいっぱいに出ているので縦に隠れるものは無く、
+   overflow-y を hidden にすると縦のなぞりはページ側に流れる。
+   -webkit-overflow-scrolling:touch は古いiOS向けの指定で、
+   いまは入れておくと枠の中で2本指の拡大が効かなくなることがあるため外した。
+   touch-action に pinch-zoom を明示して、枠の上でも拡大できるようにする。 */
+.tbl-wrap{overflow-x:auto;overflow-y:hidden;margin-top:8px;
+  touch-action:pan-x pan-y pinch-zoom;overscroll-behavior-x:contain;
   border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-md);
   padding:0 2px;scrollbar-color:var(--color-border-secondary) transparent;}
 .tbl-wrap::-webkit-scrollbar{height:8px;}
@@ -645,10 +653,10 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
   <!-- 観測入力 -->
   <div id="tab-obs">
     <div class="card">
-      <button type="button" id="mi-toggle" onclick="toggleMI()" style="width:100%;display:flex;align-items:center;gap:8px;background:none;border:none;padding:0;margin:0;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent;">
-        <span class="slabel" style="margin-bottom:0;">測量情報</span>
+      <button type="button" id="mi-toggle" onclick="toggleMI()" style="width:100%;display:flex;align-items:center;gap:8px;background:var(--color-background-secondary);border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);padding:9px 11px;margin:0;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent;">
+        <span class="slabel" style="margin-bottom:0;flex:none;">測量情報</span>
         <span id="mi-summary" style="flex:1;min-width:0;font-size:11px;color:var(--color-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-        <span id="mi-caret" style="font-size:12px;color:var(--color-text-secondary);flex:none;">▾</span>
+        <span id="mi-caret" style="font-size:11px;font-weight:600;color:var(--accent-ink);flex:none;white-space:nowrap;">▾ 閉じる</span>
       </button>
       <div id="mi-body" style="margin-top:10px;">
       <div style="display:grid;grid-template-columns:3fr 2fr;gap:10px;">
@@ -2799,9 +2807,13 @@ function captureForCell(rid,field){
 // 外から安全に録音を止める。stop()は「ここまでに聞き取った内容を確定させて終わる」
 // 動作なので、言い終わる前に完了ボタンを押した場合でも入力は活きる。
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
-function stopVoice(){
+// hard=true のときは即座に打ち切る（abort）。stop() は端末が「言い終わり」を
+// 判断してから終わるため1〜2秒かかることがあり、その間は次の録音を始められない。
+// すでに聞き取れたあとや、次の録音をすぐ始めたいときは abort の方が速い。
+function stopVoice(hard){
   if(!voiceRec)return;
   voiceStopping=true; // 停止を頼んだ直後の🎤は「もう一度停止」ではなく「次の録音」の意図
+  if(hard){ try{ voiceRec.abort(); }catch(e){ try{ voiceRec.stop(); }catch(e2){} } return; }
   try{ voiceRec.stop(); }
   catch(e){ try{ voiceRec.abort(); }catch(e2){} }
 }
@@ -2825,9 +2837,11 @@ function runVoice(onText,retry){
   // 後片付けの処理ごと飛んでしまい、voiceRecが埋まったまま残る。
   // 待ち時間は端末が解放するまでの実測に合わせて最大3秒ほど見ておく。
   if(voiceBusy||voiceRec){
-    if(voiceRec&&!voiceStopping)stopVoice();   // 止まっていなければ止めてもらう
+    // 待たせる時間がそのまま「反応が遅い」になるので、ここは abort で即座に
+    // 打ち切り、短い間隔で始め直す（合計およそ2秒まで）。
+    if(voiceRec&&!voiceStopping)stopVoice(true);
     const n=(retry||0);
-    if(n<12)setTimeout(()=>{ runVoice(onText,n+1); },250);
+    if(n<20)setTimeout(()=>{ runVoice(onText,n+1); },100);
     return;
   }
 
@@ -2861,17 +2875,60 @@ function runVoice(onText,retry){
   };
 
   const rec=new SR();
-  rec.lang='ja-JP';rec.continuous=false;rec.interimResults=false;
-  rec.onresult=e=>{
+  rec.lang='ja-JP';rec.continuous=false;
+  // 途中経過も受け取る。端末まかせだと「言い終わり」の判定に1.5〜2秒かかり、
+  // 入力されるまで待たされる。途中経過が止まったら自分で締めて早く確定させる。
+  rec.interimResults=true;
+  // 候補を複数もらう。数値は1位の候補が日本語の文章になって落ちることがあり
+  // （「1.234」が「いち点にさんよん」など）、2位以降に正しい数字が入っている
+  // ことが多い。受け取る側で「数値として読める最初の候補」を選ぶ。
+  try{ rec.maxAlternatives=5; }catch(e){}
+
+  let lastInterim='';
+  let silenceT=null;
+  const clearSilence=()=>{ if(silenceT){clearTimeout(silenceT);silenceT=null;} };
+  const deliver=cands=>{
+    const list=(cands||[]).filter(x=>x&&x.trim());
+    if(list.length===0)return;
     voiceGotResult=true;   // 以後の🎤は「次の録音」とみなす
-    try{ onText(e.results[0][0].transcript); }catch(err){}
+    try{ onText(list); }catch(err){}
+  };
+  rec.onresult=e=>{
+    let finals=null;
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const res=e.results[i];
+      if(res.isFinal){
+        finals=[];
+        for(let k=0;k<res.length;k++)finals.push(res[k].transcript);
+      }else if(res[0]){
+        lastInterim=res[0].transcript;
+      }
+    }
+    if(finals){
+      clearSilence();
+      deliver(finals);
+      // 結果は受け取ったので、端末の後片付けを待たずに打ち切る。
+      // これをしないと次の録音を始めるまで1〜2秒待たされる。
+      try{ rec.abort(); }catch(err){}
+      return;
+    }
+    // 途中経過が0.8秒更新されなければ、言い終わったとみなして締める
+    clearSilence();
+    silenceT=setTimeout(()=>{ silenceT=null; try{ rec.stop(); }catch(err){} },800);
   };
   rec.onerror=e=>{
+    clearSilence();
+    // 打ち切った直後の aborted / no-speech は異常ではないので知らせない
     if(e.error==='not-allowed')alert('マイクが許可されていません。\nブラウザの設定からマイクを許可してください。');
     else if(e.error==='network')alert('音声認識にはインターネット接続が必要です。');
     rst();
   };
-  rec.onend=rst;
+  rec.onend=()=>{
+    clearSilence();
+    // 端末によっては確定結果が届かないまま終わる。途中経過が残っていれば使う。
+    if(!voiceGotResult&&lastInterim)deliver([lastInterim]);
+    rst();
+  };
 
   voiceRec=rec;voiceBusy=true;
   // 認識開始でフォーカスが外れるため、隠す予約を取り消してバーを出したままにする
@@ -2910,7 +2967,8 @@ function normalizePointName(t){
 
 function startVoicePoint(rowId){
   const targetArr=getCurRows(); // 押下時点の配列を固定（往路・復路でidが重複しうるため）
-  runVoice(t=>{
+  runVoice(cands=>{
+    const t=pickVoiceText(cands);
     const r=targetArr.find(r=>r.id===rowId);
     if(!r)return;
     r.point=normalizePointName(t);
@@ -2930,15 +2988,15 @@ function startVoicePoint(rowId){
 function startVoiceField(fieldId, mode){
   const el=document.getElementById(fieldId);
   if(!el)return;
-  runVoice(t=>{
+  runVoice(cands=>{
     if(mode==='text'){
-      const v=t.trim();
+      const v=pickVoiceText(cands).trim();
       if(!v)return;
       // 複数行入力（現場メモ）は追記、単一行の項目は置き換え
       if(el.tagName==='TEXTAREA') el.value = el.value ? el.value.replace(/\s*$/,'')+'\n'+v : v;
       else el.value = v;
     }else{
-      const n=voiceToNum(t);
+      const{value:n,text:t}=pickVoiceNum(cands);
       if(n===null){alert(`"${t}" — 数値が認識できませんでした`);return;}
       el.value=n.toFixed(3);
     }
@@ -3116,8 +3174,8 @@ function getGPS(rowId){
 // 固定し、待機中に往路⇔復路が切り替わっても正しい配列内で探すようにする。
 function startVoice(rowId,field){
   const targetArr=getCurRows();
-  runVoice(t=>{
-    const v=voiceToNum(t);
+  runVoice(cands=>{
+    const{value:v,text:t}=pickVoiceNum(cands);
     if(v===null){alert(`"${t}" — 数値が認識できませんでした`);return;}
     const r=targetArr.find(r=>r.id===rowId);
     if(!r)return;
@@ -3136,6 +3194,22 @@ function startVoice(rowId,field){
   });
 }
 
+const KANSUJI={'〇':'0','零':'0','一':'1','二':'2','三':'3','四':'4','五':'5','六':'6','七':'7','八':'8','九':'9'};
+// 候補（第1位〜第5位）の中から、数値として読める最初のものを採る。
+// 1位が日本語の文章になって数値が取れないことが多いので、ここで救う。
+function pickVoiceNum(cands){
+  const list=Array.isArray(cands)?cands:[cands];
+  for(const c of list){
+    const v=voiceToNum(c);
+    if(v!==null)return{value:v,text:c};
+  }
+  return{value:null,text:list[0]||''};
+}
+function pickVoiceText(cands){
+  const list=Array.isArray(cands)?cands:[cands];
+  return list[0]||'';
+}
+
 function voiceToNum(t){
   // 事業損失の建物調査では、軒天や高い窓枠に標尺を逆さに当てて測るため
   // マイナスの読みが頻繁に出る。ここで符号を取りこぼすと、値が反転したまま
@@ -3147,6 +3221,12 @@ function voiceToNum(t){
   // 「１．２３４」が 1 として取り込まれてしまう（自己診断で発見）。
   t=t.replace(/[．]/g,'.').replace(/[，,]/g,'');
   t=t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+  // 漢数字で返ってくることがある（「一点二三四」）。桁の語（十・百）は
+  // 読み値では使われないので触らず、1文字の数字だけを置き換える。
+  t=t.replace(/[〇零一二三四五六七八九]/g,c=>KANSUJI[c]);
+  // 「てん」「点」は小数点の言い方。前後の空白ごと詰める。
+  t=t.replace(/(\d)\s*(?:てん|テン|点)\s*(\d)/g,'$1.$2');
+  t=t.replace(/\s*\.\s*/g,'.');
 
   // マイナスかどうかは「先に判定」して、符号の文字は本文から取り除く。
   // 以前はダッシュ類（長音「ー」を含む）を文中どこでも '-' に置き換えていたが、
@@ -4373,7 +4453,7 @@ function toggleMI(open){
   if(!body)return;
   const next=(typeof open==='boolean')?open:(body.style.display==='none');
   body.style.display=next?'':'none';
-  if(caret)caret.textContent=next?'▾':'▸';
+  if(caret)caret.textContent=next?'▾ 閉じる':'▸ 開く';
   if(typeof open!=='boolean'){
     try{localStorage.setItem('suijun_mi_open',next?'1':'0');}catch(e){}
   }

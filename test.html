@@ -306,6 +306,28 @@ function defineTests(){
     });
   });
 
+  group('音声の聞き取りやすさ', () => {
+    check('候補の中から数値として読める最初のものを採る', () => {
+      // 1位が日本語の文章になって数値が取れないことがある。2位以降で救う。
+      eq(W.pickVoiceNum(['いちてんにーさんよん','1.234','いち']).value, 1.234, '2位を採用');
+      eq(W.pickVoiceNum(['0.850']).value, 0.85, '1位で足りるとき');
+      eq(W.pickVoiceNum(['あああ','いいい']).value, null, 'どれも数値でないとき');
+      eq(W.pickVoiceNum(['あああ','マイナス1.5']).value, -1.5, 'マイナスの候補も拾う');
+    });
+
+    check('漢数字と「てん」を数値として読む', () => {
+      eq(W.voiceToNum('一点二三四'), 1.234, '漢数字');
+      eq(W.voiceToNum('1点234'), 1.234, '点が小数点');
+      eq(W.voiceToNum('1 てん 234'), 1.234, '空白を挟んだ言い方');
+      eq(W.voiceToNum('マイナス一点五'), -1.5, '漢数字のマイナス');
+    });
+
+    check('語中の長音や余計な語で符号が化けない', () => {
+      eq(W.voiceToNum('スーパー1.500'), 1.5, '語中の長音');
+      eq(W.voiceToNum('後視 0.700'), 0.7, '項目名つき');
+    });
+  });
+
   group('液晶OCRの応答', () => {
     check('JSONを読み取る', () => {
       const r = W.parseOcrResponse('{"reading":"1.055","distance":"12.53","note":""}');
