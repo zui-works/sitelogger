@@ -2807,6 +2807,40 @@ function captureForCell(rid,field){
 // 外から安全に録音を止める。stop()は「ここまでに聞き取った内容を確定させて終わる」
 // 動作なので、言い終わる前に完了ボタンを押した場合でも入力は活きる。
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
+const KB_VOICE_LABEL='🎤 音声';
+// 音声の経過を控えておく。URLの末尾に #debug を付けると画面下に出る。
+// 「2回目が入らない」のような、実機でしか起きない症状の切り分け用。
+window.voiceLog=[];
+function vlog(msg){
+  try{
+    const t=new Date();
+    const hh=String(t.getHours()).padStart(2,'0'),mm=String(t.getMinutes()).padStart(2,'0'),ss=String(t.getSeconds()).padStart(2,'0');
+    window.voiceLog.push(hh+':'+mm+':'+ss+'.'+String(t.getMilliseconds()).padStart(3,'0')+' '+msg);
+    if(window.voiceLog.length>60)window.voiceLog.shift();
+  }catch(e){}
+}
+// 端末からの onend を待たずに、こちらから完全に手を離す。
+// iPhoneでは abort しても onend が届かないことがあり、待っていると
+// voiceBusy が立ったまま残って「2回目が始まらない」状態になる。
+// 古い認識オブジェクトの受け口は外してから捨てる（あとから onend が
+// 届いても、新しい録音の後片付けを横取りしないように）。
+function releaseVoice(){
+  const old=voiceRec;
+  voiceRec=null;voiceBusy=false;voiceStopping=false;voiceGotResult=false;
+  if(voiceWatchdog){clearTimeout(voiceWatchdog);voiceWatchdog=null;}
+  if(old){
+    try{old.onresult=null;old.onerror=null;old.onend=null;old.onstart=null;old.onspeechend=null;}catch(e){}
+    try{old.abort();}catch(e){ try{ old.stop(); }catch(e2){} }
+  }
+}
+// 録音の見た目を平常に戻す（どの録音の後始末かに関係なく使える）
+function resetVoiceUI(){
+  const btn=document.getElementById('kb-voice');
+  const bar=document.getElementById('kb-bar');
+  if(bar)bar.classList.remove('recording');
+  if(btn){btn.innerHTML=KB_VOICE_LABEL;btn.classList.remove('rec');}
+}
+
 // hard=true のときは即座に打ち切る（abort）。stop() は端末が「言い終わり」を
 // 判断してから終わるため1〜2秒かかることがあり、その間は次の録音を始められない。
 // すでに聞き取れたあとや、次の録音をすぐ始めたいときは abort の方が速い。
@@ -2836,19 +2870,19 @@ function runVoice(onText,retry){
   // ここで構わずstart()すると端末がInvalidStateErrorを投げ、その例外で
   // 後片付けの処理ごと飛んでしまい、voiceRecが埋まったまま残る。
   // 待ち時間は端末が解放するまでの実測に合わせて最大3秒ほど見ておく。
-  if(voiceBusy||voiceRec){
-    // 待たせる時間がそのまま「反応が遅い」になるので、ここは abort で即座に
-    // 打ち切り、短い間隔で始め直す（合計およそ2秒まで）。
-    if(voiceRec&&!voiceStopping)stopVoice(true);
-    const n=(retry||0);
-    if(n<20)setTimeout(()=>{ runVoice(onText,n+1); },100);
-    return;
-  }
+  // 前の録音が残っているなら、端末の後片付けを待たずにこちらから手を離す。
+  //
+  // ここが「2回目が入らない」の本体だった。以前は setTimeout で何度も様子を
+  // 見ながら始め直していたが、iPhone では rec.start() を「画面を押した流れの中」で
+  // 呼ばないと無言で始まらない。setTimeout を挟むとその流れが切れてしまうため、
+  // 待てば待つほど2回目が始まらなくなっていた。待たずに同じ流れの中で始める。
+  if(voiceBusy||voiceRec){ vlog('前の録音が残っていたので解放'); releaseVoice(); }
 
   const btn=document.getElementById('kb-voice');
   const bar=document.getElementById('kb-bar');
   const lbl=document.getElementById('kb-label');
-  const orig=btn?btn.innerHTML:'';
+  // 前の録音の見た目が残っていると「⏺ 録音中」を平常の表示として覚えてしまう
+  resetVoiceUI();
   const origLbl=lbl?lbl.textContent:'';
 
   // 録音を始めた時点の対象セル。認識の終了通知は数百ミリ秒遅れて届くため、
@@ -2857,14 +2891,16 @@ function runVoice(onText,retry){
   // そこで🎤を押しても何も起きない ＝「音声入力が使えない」状態になっていた。
   const kbAtStart=activeKb;
   voiceGotResult=false;
+  const rec=new SR();
   let done=false;
   const rst=(keepBar)=>{
     if(done)return; // onend と onerror が両方来ても一度しか走らせない
     done=true;
-    clearTimeout(voiceWatchdog);voiceWatchdog=null;
-    voiceRec=null;voiceBusy=false;voiceStopping=false;voiceGotResult=false;
+    // この録音がまだ現役のときだけ、全体の状態を解放する。
+    // すでに次の録音が始まっていれば、そちらの状態を壊さない。
+    if(voiceRec===rec)releaseVoice();
     if(bar)bar.classList.remove('recording');
-    if(btn){btn.innerHTML=orig;btn.classList.remove('rec');}
+    if(btn){btn.innerHTML=KB_VOICE_LABEL;btn.classList.remove('rec');}
     // 対象セルが変わっていなければ表示を元に戻してバーを閉じる。
     // 変わっていれば、今の対象セルの表示をそのまま残す。
     if(activeKb===kbAtStart){
@@ -2874,7 +2910,6 @@ function runVoice(onText,retry){
     }
   };
 
-  const rec=new SR();
   rec.lang='ja-JP';rec.continuous=false;
   // 途中経過も受け取る。端末まかせだと「言い終わり」の判定に1.5〜2秒かかり、
   // 入力されるまで待たされる。途中経過が止まったら自分で締めて早く確定させる。
@@ -2889,7 +2924,7 @@ function runVoice(onText,retry){
   const clearSilence=()=>{ if(silenceT){clearTimeout(silenceT);silenceT=null;} };
   const deliver=cands=>{
     const list=(cands||[]).filter(x=>x&&x.trim());
-    if(list.length===0)return;
+    if(list.length===0){vlog('候補が空');return;}
     voiceGotResult=true;   // 以後の🎤は「次の録音」とみなす
     try{ onText(list); }catch(err){}
   };
@@ -2906,18 +2941,20 @@ function runVoice(onText,retry){
     }
     if(finals){
       clearSilence();
+      vlog('確定 '+JSON.stringify(finals.slice(0,3)));
       deliver(finals);
-      // 結果は受け取ったので、端末の後片付けを待たずに打ち切る。
-      // これをしないと次の録音を始めるまで1〜2秒待たされる。
-      try{ rec.abort(); }catch(err){}
+      // 結果は受け取ったので、端末の onend を待たずにここで終わらせる。
+      // onend が来ない端末があり、待っていると次の録音を始められない。
+      rst();
       return;
     }
     // 途中経過が0.8秒更新されなければ、言い終わったとみなして締める
     clearSilence();
-    silenceT=setTimeout(()=>{ silenceT=null; try{ rec.stop(); }catch(err){} },800);
+    silenceT=setTimeout(()=>{ silenceT=null; vlog('無音0.8秒 → 締める'); try{ rec.stop(); }catch(err){} },800);
   };
   rec.onerror=e=>{
     clearSilence();
+    vlog('エラー '+(e&&e.error));
     // 打ち切った直後の aborted / no-speech は異常ではないので知らせない
     if(e.error==='not-allowed')alert('マイクが許可されていません。\nブラウザの設定からマイクを許可してください。');
     else if(e.error==='network')alert('音声認識にはインターネット接続が必要です。');
@@ -2925,6 +2962,7 @@ function runVoice(onText,retry){
   };
   rec.onend=()=>{
     clearSilence();
+    vlog('終了通知'+(voiceGotResult?'（結果あり）':'（結果なし）'));
     // 端末によっては確定結果が届かないまま終わる。途中経過が残っていれば使う。
     if(!voiceGotResult&&lastInterim)deliver([lastInterim]);
     rst();
@@ -2939,10 +2977,16 @@ function runVoice(onText,retry){
 
   try{
     rec.start();
+    vlog('開始');
   }catch(e){
-    // 端末がまだマイクを解放していない等。状態を元に戻す。
-    // このときバーは閉じない（利用者は対象のセルにいるままなので、すぐ押し直せる）。
+    vlog('開始できず '+(e&&e.name));
+    // 端末がまだマイクを解放していない等。状態を戻して、ごく短い間隔で
+    // 数回だけ始め直す。バーは閉じない（利用者はそのセルにいるままなので、
+    // 自分で押し直すこともできる）。
     rst(true);
+    const n=(retry||0);
+    if(n<5)setTimeout(()=>{ runVoice(onText,n+1); },120);
+    else if(lbl)lbl.textContent='🎤 もう一度押してください';
     return;
   }
 
@@ -5033,7 +5077,8 @@ try{ initObsScrollUI(); }catch(e){}
       'scrollY '+Math.round(window.scrollY)+'  innerH '+window.innerHeight+'\n'+
       (vv?('vv.h '+Math.round(vv.height)+'  vv.top '+Math.round(vv.offsetTop)+'  scale '+(vv.scale||1).toFixed(2)+'\n'):'')+
       'fixedを壊す祖先: '+culprit(b)+'\n'+
-      'focus '+((document.activeElement&&(document.activeElement.id||document.activeElement.className))||'なし');
+      'focus '+((document.activeElement&&(document.activeElement.id||document.activeElement.className))||'なし')+
+      '\n--- 音声 ---\n'+((window.voiceLog||[]).slice(-10).join('\n')||'(まだ記録なし)');
     requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);

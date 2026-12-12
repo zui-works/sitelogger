@@ -328,6 +328,69 @@ function defineTests(){
     });
   });
 
+  group('音声を続けて使えるか', () => {
+    // iPhoneでは「終了通知（onend）」が届かないことがある。以前はそれを待って
+    // いたため、1回目のあと voiceBusy が立ちっぱなしになり、2回目が無言で
+    // 始まらなかった。さらに、古い録音の受け口が残っていたので、2回目に
+    // 喋った値が1回目のセルに入ってしまうこともあった。
+    const withMock = async fn => {
+      const realA = W.SpeechRecognition, realB = W.webkitSpeechRecognition;
+      const log = [];
+      class MockSR{
+        constructor(){ this.maxAlternatives=1; this.interimResults=false; log.push('new'); W.__mock=this; }
+        start(){ if(W.__micHeld) throw new Error('InvalidStateError'); W.__micHeld=true; log.push('start'); }
+        stop(){ log.push('stop'); }                       // 終了通知を返さない端末
+        abort(){ log.push('abort'); W.__micHeld=false; }
+        _final(list){
+          const r = list.map(t=>({transcript:t}));
+          r.isFinal = true; r.length = list.length;
+          this.onresult({resultIndex:0, results:[r]});
+        }
+      }
+      W.SpeechRecognition = MockSR; W.webkitSpeechRecognition = MockSR; W.__micHeld = false;
+      try { await fn(log); }
+      finally {
+        try{ ev("releaseVoice()"); }catch(e){}
+        W.SpeechRecognition = realA; W.webkitSpeechRecognition = realB;
+        W.__micHeld = false; delete W.__mock;
+      }
+    };
+
+    check('終了通知が来ない端末でも2回目・3回目が始まる', async () => {
+      await withMock(async () => {
+        ev("openRoute(routes[0].id)");
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')");   await sleep(20); W.__mock._final(['1.234']); await sleep(20);
+        ev("startVoice(1,'fs')");   await sleep(20); W.__mock._final(['2.555']); await sleep(20);
+        ev("startVoice(1,'is_')");  await sleep(20); W.__mock._final(['3.777']); await sleep(20);
+        eq(ev("rows[0].bs"),  '1.234', '1回目');
+        eq(ev("rows[0].fs"),  '2.555', '2回目');
+        eq(ev("rows[0].is_"), '3.777', '3回目');
+      });
+    });
+
+    check('聞き取れたあとは待ち状態を残さない', async () => {
+      await withMock(async () => {
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')"); await sleep(20); W.__mock._final(['1.234']); await sleep(20);
+        eq(ev("voiceBusy"), false, '録音中の状態');
+        eq(ev("voiceRec===null"), true, '認識オブジェクトの後始末');
+      });
+    });
+
+    check('前の録音を解放してもマイクを握ったままにしない', async () => {
+      await withMock(async log => {
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')"); await sleep(20); W.__mock._final(['1.234']); await sleep(20);
+        ok(log.indexOf('abort') >= 0, '打ち切りを呼んでいる：' + log.join(','));
+        eq(W.__micHeld, false, 'マイクが解放されている');
+      });
+    });
+  });
+
   group('液晶OCRの応答', () => {
     check('JSONを読み取る', () => {
       const r = W.parseOcrResponse('{"reading":"1.055","distance":"12.53","note":""}');
