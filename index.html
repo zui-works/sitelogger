@@ -143,12 +143,36 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
 .mi input,.mi select{width:100%;height:40px;padding:6px 8px;font-size:16px;line-height:1.2;-webkit-appearance:none;appearance:none;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);background:var(--color-background-secondary);color:var(--color-text-primary);}
 
 /* ===== 観測テーブル ===== */
-.tbl-wrap{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch;}
+/* 観測表は「横にスクロールする枠」。ページ全体の縦スクロールと見分けがつかない
+   という声があったので、外枠で囲い、測点列を左に固定し、見出し行は画面上部に
+   浮かせて追従させる（#obs-hd-float）。 */
+.tbl-wrap{overflow-x:auto;margin-top:8px;-webkit-overflow-scrolling:touch;
+  border:1px solid var(--color-border-secondary);border-radius:var(--border-radius-md);
+  padding:0 2px;scrollbar-color:var(--color-border-secondary) transparent;}
+.tbl-wrap::-webkit-scrollbar{height:8px;}
+.tbl-wrap::-webkit-scrollbar-thumb{background:var(--color-border-secondary);border-radius:4px;}
+.tbl-wrap::-webkit-scrollbar-track{background:transparent;}
+.tbl-hint{font-size:11px;color:var(--color-text-secondary);margin-top:5px;text-align:center;}
+/* 測点列を左に固定。背景を不透明にしないと下の列が透けて重なる。 */
+.otbl th:first-child,.otbl td:first-child{position:sticky;left:0;z-index:2;
+  background:var(--color-background-primary);box-shadow:1px 0 0 var(--color-border-tertiary);}
+/* 画面上部に浮かぶ見出し。#kb-bar（z-index:300）より下に置く。 */
+#obs-hd-float{display:none;position:fixed;top:0;z-index:290;
+  background:var(--color-background-primary);
+  border:1px solid var(--color-border-secondary);border-top:none;
+  border-radius:0 0 var(--border-radius-md) var(--border-radius-md);
+  box-shadow:0 2px 6px rgba(0,0,0,.10);padding:0 2px;}
+#obs-hd-scroll{overflow:hidden;}
+/* 幅はJSで本物に合わせる。fixedにしないと列幅の指定が効かず、
+   表が枠幅まで縮んで横スクロールに追従できない。 */
+#obs-hd-float table{table-layout:fixed;}
 .otbl{border-collapse:collapse;font-size:13px;white-space:nowrap;}
 .otbl th{font-size:10px;color:var(--color-text-secondary);font-weight:500;padding:3px 4px;border-bottom:0.5px solid var(--color-border-tertiary);text-align:right;}
 .otbl th:first-child{text-align:left;}
 .otbl td{padding:3px 4px;border-bottom:0.5px solid var(--color-border-tertiary);text-align:right;vertical-align:top;}
 .otbl td:first-child{text-align:left;}
+/* 外枠に接しないよう、左右の余白を少し広げる */
+.otbl th,.otbl td{padding-left:7px;padding-right:7px;}
 .cc{color:var(--color-text-primary);font-size:var(--fs-cc);font-weight:600;vertical-align:middle!important;}
 /* 測点名入力 — 広げて複数文字対応 */
 .ni{width:78px;padding:9px 6px;font-size:var(--fs-ni);border:0.5px solid var(--color-border-secondary);border-radius:6px;text-align:right;background:var(--color-background-secondary);color:var(--color-text-primary);}
@@ -558,7 +582,14 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <button class="pb" onclick="closePV()">閉じる</button>
     </div>
     <img id="pv-img" style="max-width:100%;max-height:260px;border-radius:var(--border-radius-md);display:block;margin:0 auto;">
-    <div style="margin-top:10px;" id="pv-retake"><button class="pb p" onclick="retakePhoto()">📸 撮り直す</button></div>
+    <div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap;" id="pv-retake">
+      <button class="pb p" onclick="retakePhoto()">📸 撮り直す</button>
+      <button class="pb" style="color:#E24B4A;border-color:#E24B4A;" onclick="deleteRowPhoto()">🗑 写真を削除</button>
+    </div>
+    <div style="margin-top:10px;display:none;" id="pv-asphoto">
+      <button class="pb p" onclick="ocrImgToRowPhoto()">📎 この液晶写真を測点写真にする</button>
+      <div style="font-size:11px;color:var(--color-text-secondary);line-height:1.6;margin-top:6px;">読み取りに使った液晶の画像を、その測点の写真として記録に残します。写真付き観測記録やバックアップにも含まれるようになります。</div>
+    </div>
   </div>
 
   <!-- OCRパネル -->
@@ -614,7 +645,12 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
   <!-- 観測入力 -->
   <div id="tab-obs">
     <div class="card">
-      <span class="slabel">測量情報</span>
+      <button type="button" id="mi-toggle" onclick="toggleMI()" style="width:100%;display:flex;align-items:center;gap:8px;background:none;border:none;padding:0;margin:0;cursor:pointer;text-align:left;-webkit-tap-highlight-color:transparent;">
+        <span class="slabel" style="margin-bottom:0;">測量情報</span>
+        <span id="mi-summary" style="flex:1;min-width:0;font-size:11px;color:var(--color-text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+        <span id="mi-caret" style="font-size:12px;color:var(--color-text-secondary);flex:none;">▾</span>
+      </button>
+      <div id="mi-body" style="margin-top:10px;">
       <div style="display:grid;grid-template-columns:3fr 2fr;gap:10px;">
         <div class="mi"><label>作業名</label><input type="text" id="proj" placeholder="○○道路測量" oninput="markDirty()" onfocus="selAll(this);focusField('proj','text','作業名')" onblur="scheduleKbHide()"></div>
         <div class="mi"><label>測量日</label><input type="date" id="date" oninput="markDirty()"></div>
@@ -654,6 +690,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
           <span style="font-size:11px;color:var(--color-text-secondary);">BS・FSの下に距離(m)の入力欄が出ます。公共測量の許容範囲の判定に使います。使わない場合はオフのままで構いません。</span>
         </span>
       </label>
+      </div>
     </div>
     <div class="card">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
@@ -661,6 +698,15 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <button class="dir-btn" id="dir-ret" onclick="setDir('ret')">↙ 復路</button>
         <span id="dir-hint" style="font-size:11px;color:var(--color-text-secondary);flex:1;"></span>
         <button id="ret-reimport-btn" onclick="showRetImportBar()" style="display:none;font-size:11px;padding:3px 10px;border:0.5px solid var(--color-border-secondary);border-radius:20px;cursor:pointer;background:none;color:var(--color-text-secondary);">↩ 測点再インポート</button>
+      </div>
+      <!-- 復路の種類 -->
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 10px;">
+        <label for="ret-dir" style="font-size:11px;color:var(--color-text-secondary);white-space:nowrap;">復路の向き</label>
+        <select id="ret-dir" onchange="onRetDirChange()" style="font-size:12px;padding:4px 8px;">
+          <option value="rev">↩ 逆順（BM2→…→BM1）通常の往復</option>
+          <option value="same">↻ 同順（BM1→…→BM2）ループ・2周目</option>
+        </select>
+        <span id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);flex:1;min-width:140px;">復路は終点BMから計算します（通常の往復）</span>
       </div>
       <!-- 復路インポートバナー -->
       <div id="ret-import-bar" style="display:none;background:#EEF4FF;border-radius:var(--border-radius-md);padding:10px 12px;margin-bottom:10px;">
@@ -691,6 +737,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
           <tbody id="obs-tb"></tbody>
         </table>
       </div>
+      <div class="tbl-hint" id="tbl-hint" style="display:none;">← 横になぞると残りの列が出ます →</div>
       <button class="add-btn" onclick="addRow()">+ 測点を追加</button>
       <div style="font-size:11px;color:var(--color-text-secondary);margin-top:6px;line-height:1.6;">入力欄をタップすると、画面上部に <strong>🎤 音声入力</strong>（測点名・作業名・現場メモにも対応）と <strong>📷 液晶OCR</strong> のボタンが出ます。<br>行の <strong>⋯</strong> から行の挿入・削除ができます。</div>
     </div>
@@ -1405,6 +1452,7 @@ let voiceRec=null;      // 実行中の音声認識オブジェクト
 let voiceBusy=false;    // 開始から後片付けが済むまで true
 let voiceWatchdog=null; // onend が来ないときに強制終了させる保険
 let voiceStopping=false;// 停止を頼んでから実際に終わるまでの短い区間
+let voiceGotResult=false;// 今の録音で聞き取りが届いたか（届いた後の🎤は「次の録音」）
 
 function getCurRows(){return viewMode==='out'?rows:rowsReturn;}
 
@@ -1527,7 +1575,7 @@ function createRoute(){
   if(!name)return;
   const id='r'+Date.now(), today=new Date().toISOString().split('T')[0];
   const mk=(pts)=>pts.map((p,i)=>({id:i,point:p,bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null}));
-  routes.push({id,name,createdAt:new Date().toISOString(),proj:'',date:today,worker:'',wx:'晴',bmStart:'',bmEnd:'',kCorr:'',memo:'',
+  routes.push({id,name,createdAt:new Date().toISOString(),proj:'',date:today,worker:'',wx:'晴',bmStart:'',bmEnd:'',kCorr:'',retDir:'rev',memo:'',
     rows:mk(['BM.1','No.1','BM.2']),rowsReturn:mk(['BM.2','No.1','BM.1'])});
   saveToStorage();
   openRoute(id);
@@ -1565,6 +1613,7 @@ function showTab(n){
   if(n==='exp')buildPrev();
   if(n==='sk'){renderThumbs();renderPins();}
   if(n==='obs')updateWorkerDatalist();
+  refreshObsScrollUI();
 }
 
 // ===== DIR =====
@@ -1601,12 +1650,20 @@ function importReturnPoints(mode){
     return;
   }
 
+  // 測点の並べ方を選んだら、計算側の「復路の向き」も合わせる。
+  // 並びだけ同順にして計算が逆順のままだと、復路のGHが丸ごとずれる。
+  const setRetDir=v=>{
+    const el=document.getElementById('ret-dir');
+    if(el&&el.value!==v){el.value=v;onRetDirChange();}
+  };
   if(mode==='reverse'){
     // 逆順：BM2→...→BM1
+    setRetDir('rev');
     const ordered=[...pts].reverse();
     applyReturnPoints(ordered);
   } else if(mode==='same'){
     // 同順：BM1→...→BM2（ループ観測）
+    setRetDir('same');
     applyReturnPoints([...pts]);
   } else if(mode==='suggest'){
     // 候補表示モード：行を往路と同数追加して測点名は空、datalistで候補を出す
@@ -1872,6 +1929,7 @@ function saveCurrentState(){
   r.wx=document.getElementById('wx').value;
   r.bmStart=document.getElementById('bm-s').value;
   r.bmEnd=document.getElementById('bm-e').value;
+  r.retDir=getRetDir();
   r.kCorr=document.getElementById('k-corr').value;
   r.useDist=!!document.getElementById('use-dist').checked;
   r.jsOn=!!document.getElementById('js-on').checked;
@@ -1895,6 +1953,12 @@ function loadCurrentState(){
   document.getElementById('wx').value=r.wx||'晴';
   document.getElementById('bm-s').value=r.bmStart||'';
   document.getElementById('bm-e').value=r.bmEnd||'';
+  document.getElementById('ret-dir').value=(r.retDir==='same')?'same':'rev';
+  applyMIState();
+  { const h=document.getElementById('ret-dir-note');
+    if(h)h.textContent=(r.retDir==='same')
+      ?'復路は起点BMから計算します（ループ・2周目）'
+      :'復路は終点BMから計算します（通常の往復）'; }
   document.getElementById('k-corr').value=r.kCorr||'';
   document.getElementById('use-dist').checked=!!r.useDist;
   document.getElementById('js-on').checked=!!r.jsOn;
@@ -1913,6 +1977,7 @@ function loadCurrentState(){
 
 // ===== STORAGE =====
 function markDirty(){
+  try{updateMISummary();}catch(e){}
   const ind=document.getElementById('save-ind');
   ind.textContent='…';ind.style.color='#d97706';
   clearTimeout(autoSaveTimer);
@@ -2423,7 +2488,7 @@ function updateCalcCells(){
   const K=parseFloat(document.getElementById('k-corr').value)||0,kM=K/1000;
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
   const eb=parseFloat(document.getElementById('bm-e').value)||0;
-  const ghData=calcGH(arr,isRet?eb:sb,kM);
+  const ghData=calcGH(arr,isRet?retStartBM():sb,kM);
   arr.forEach((r,i)=>{
     const{ihD,ghV}=ghData[i];
     const ihEl=document.getElementById('ih-'+r.id);
@@ -2497,7 +2562,7 @@ function renderTbl(){
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
   const eb=parseFloat(document.getElementById('bm-e').value)||0;
   document.getElementById('k-ind').style.display=K?'':'none';
-  const ghData=calcGH(arr,isRet?eb:sb,kM);
+  const ghData=calcGH(arr,isRet?retStartBM():sb,kM);
 
   arr.forEach((r,i)=>{
     const{ihD,ghV,isFS}=ghData[i];
@@ -2533,7 +2598,7 @@ function renderTbl(){
         <button type="button" class="ocr-badge" onclick="openOcrImg(${r.id},'${field}','${isRet?'ret':'out'}')" title="読み取り時の液晶を見る">📷 液晶</button>`:'';
       return `
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;">
-        <input class="ni" type="number" step="0.001" value="${esc(norm3(val))}" placeholder="—"
+        <input class="ni" id="ni-${r.id}-${field}" type="number" step="0.001" value="${esc(norm3(val))}" placeholder="—"
           onfocus="this.select();focusNi(${i},'${field}',${r.id})"
           oninput="updateField(${i},'${field}',this.value)"
           onchange="updateField(${i},'${field}',this.value)"
@@ -2548,7 +2613,7 @@ function renderTbl(){
     tr.innerHTML=`
       <td style="vertical-align:top;min-width:90px;">
         <div style="display:flex;align-items:center;gap:2px;">
-          <input class="pi" type="text" value="${esc(r.point)}" placeholder="BM.1"
+          <input class="pi" id="pi-${r.id}" type="text" value="${esc(r.point)}" placeholder="BM.1"
             onfocus="selAll(this);focusPi(${i},${r.id})"
             onblur="scheduleKbHide()"
             oninput="getCurRows()[${i}].point=this.value;markDirty()"
@@ -2567,6 +2632,7 @@ function renderTbl(){
       <td><button class="rowmenu-btn" onclick="openRowMenu(event,${r.id})" title="この行の操作">⋯</button></td>`;
     tb.appendChild(tr);
   });
+  refreshObsScrollUI();
 }
 
 // ===== キーボードアクセサリバー =====
@@ -2745,19 +2811,23 @@ function runVoice(onText,retry){
   if(!SR){alert('音声入力非対応です。\nAndroidはChrome、iPhoneはSafariをお使いください。');return;}
 
   // 録音中にもう一度押したら停止（トグル）。
-  // ただし、すでに停止を頼んだあと（完了ボタン・別セルへの移動）は違う。
-  // そこでの🎤は「次の録音を始めたい」という意図なので、停止として扱わない。
-  if(voiceRec&&!voiceStopping){ stopVoice(); return; }
+  // ただし「停止を頼んだあと」と「すでに聞き取れたあと」は違う。そこでの🎤は
+  // 「次の録音を始めたい」という意図なので、停止ではなく次の録音として扱う。
+  //
+  // ここが2回目以降の音声入力が始まらない原因だった。iPhoneでは聞き取りが
+  // 終わってから onend が届くまで1〜2秒かかることがあり、その間に🎤を押すと
+  // 「録音中なので停止」と判断されて、押した操作が吸い込まれていた。
+  // 利用者からは「1回目は入るが2回目から入らない」ように見える。
+  if(voiceRec&&!voiceStopping&&!voiceGotResult){ stopVoice(); return; }
 
-  // 直前の認識の後始末が済んでいないあいだは、新しく始めない。
+  // 後片付けの途中なら、停止を促したうえで少し待ってから始め直す。
   // ここで構わずstart()すると端末がInvalidStateErrorを投げ、その例外で
   // 後片付けの処理ごと飛んでしまい、voiceRecが埋まったまま残る。
-  // 以後どれだけ🎤を押しても「停止」の分岐に入るだけで、音声入力が
-  // 二度と使えなくなっていた（完了ボタンや別セルへ移った直後に起きる）。
-  // 押した操作を捨てるとユーザーには無反応に見えるので、少し待って一度だけ再試行する。
+  // 待ち時間は端末が解放するまでの実測に合わせて最大3秒ほど見ておく。
   if(voiceBusy||voiceRec){
+    if(voiceRec&&!voiceStopping)stopVoice();   // 止まっていなければ止めてもらう
     const n=(retry||0);
-    if(n<4)setTimeout(()=>{ runVoice(onText,n+1); },300);
+    if(n<12)setTimeout(()=>{ runVoice(onText,n+1); },250);
     return;
   }
 
@@ -2772,12 +2842,13 @@ function runVoice(onText,retry){
   // バーを閉じてしまうと、移った先のセルの状態（activeKb）まで消えてしまい、
   // そこで🎤を押しても何も起きない ＝「音声入力が使えない」状態になっていた。
   const kbAtStart=activeKb;
+  voiceGotResult=false;
   let done=false;
   const rst=(keepBar)=>{
     if(done)return; // onend と onerror が両方来ても一度しか走らせない
     done=true;
     clearTimeout(voiceWatchdog);voiceWatchdog=null;
-    voiceRec=null;voiceBusy=false;voiceStopping=false;
+    voiceRec=null;voiceBusy=false;voiceStopping=false;voiceGotResult=false;
     if(bar)bar.classList.remove('recording');
     if(btn){btn.innerHTML=orig;btn.classList.remove('rec');}
     // 対象セルが変わっていなければ表示を元に戻してバーを閉じる。
@@ -2791,7 +2862,10 @@ function runVoice(onText,retry){
 
   const rec=new SR();
   rec.lang='ja-JP';rec.continuous=false;rec.interimResults=false;
-  rec.onresult=e=>{ try{ onText(e.results[0][0].transcript); }catch(err){} };
+  rec.onresult=e=>{
+    voiceGotResult=true;   // 以後の🎤は「次の録音」とみなす
+    try{ onText(e.results[0][0].transcript); }catch(err){}
+  };
   rec.onerror=e=>{
     if(e.error==='not-allowed')alert('マイクが許可されていません。\nブラウザの設定からマイクを許可してください。');
     else if(e.error==='network')alert('音声認識にはインターネット接続が必要です。');
@@ -2838,7 +2912,17 @@ function startVoicePoint(rowId){
   const targetArr=getCurRows(); // 押下時点の配列を固定（往路・復路でidが重複しうるため）
   runVoice(t=>{
     const r=targetArr.find(r=>r.id===rowId);
-    if(r){r.point=normalizePointName(t);markDirty();renderTbl();}
+    if(!r)return;
+    r.point=normalizePointName(t);
+    markDirty();
+    // 測点名も、表を作り直さずそのセルだけ書き換える（上と同じ理由）
+    const el=document.getElementById('pi-'+rowId);
+    if(el&&targetArr===getCurRows()){
+      el.value=r.point;
+      updateCalcCells();
+    }else{
+      renderTbl();
+    }
   });
 }
 
@@ -2955,7 +3039,7 @@ async function shareData(){
     const [csvRes, photoRes] = await Promise.all([
       fetch(LICENSE_WORKER_BASE+'/export/csv',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key,deviceId,data:{proj,date,worker,K,sb,eb,rows:rowsNoPhoto(rows),rowsReturn:rowsNoPhoto(rowsReturn)}})
+        body:JSON.stringify({key,deviceId,data:{proj,date,worker,K,sb,eb,retDir:getRetDir(),hasEb:document.getElementById('bm-e').value!=='',rows:rowsNoPhoto(rows),rowsReturn:rowsNoPhoto(rowsReturn)}})
       }).then(r=>r.json()),
       fetch(LICENSE_WORKER_BASE+'/export/photo-report',{
         method:'POST',headers:{'Content-Type':'application/json'},
@@ -3036,7 +3120,19 @@ function startVoice(rowId,field){
     const v=voiceToNum(t);
     if(v===null){alert(`"${t}" — 数値が認識できませんでした`);return;}
     const r=targetArr.find(r=>r.id===rowId);
-    if(r){r[field]=v.toFixed(3);markDirty();renderTbl();}
+    if(!r)return;
+    r[field]=v.toFixed(3);
+    markDirty();
+    // 表を丸ごと作り直すと入力欄が作り直され、フォーカスもキーボードバーの
+    // 対象も失われる。そのせいで2回目以降の音声入力が始められなくなっていた。
+    // 対象のセルだけ書き換えて、計算欄を更新する。
+    const el=document.getElementById('ni-'+rowId+'-'+field);
+    if(el&&targetArr===getCurRows()){
+      el.value=r[field];
+      updateCalcCells();
+    }else{
+      renderTbl();
+    }
   });
 }
 
@@ -3046,16 +3142,35 @@ function voiceToNum(t){
   // 計算に入ってしまい、しかも数字自体は合っているので気づきにくい。
   // 音声認識の返し方は端末や言い回しで揺れる（ひらがな・カタカナ・記号・
   // 「マイナス」と数字の間の空白）ため、まとめて吸収する。
-  t=String(t==null?'':t);
-  t=t.replace(/[−‐‑‒–—ー－]/g,'-');          // 全角ハイフン・長音・各種ダッシュを半角へ
-  t=t.replace(/まいなす|マイナス|マイナ|minus/gi,'-');
-  t=t.replace(/-\s+/g,'-');                   // 「- 1.234」の空白を詰める
+  t=String(t==null?'':t).trim();
   // 音声認識は小数点を全角の「．」で返すことがある。半角に直さないと
   // 「１．２３４」が 1 として取り込まれてしまう（自己診断で発見）。
   t=t.replace(/[．]/g,'.').replace(/[，,]/g,'');
   t=t.replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
-  const m=t.match(/-?[\d]+\.[\d]+|-?[\d]+/);
-  return m?parseFloat(m[0]):null;
+
+  // マイナスかどうかは「先に判定」して、符号の文字は本文から取り除く。
+  // 以前はダッシュ類（長音「ー」を含む）を文中どこでも '-' に置き換えていたが、
+  // 日本語の音声認識は語中に長音を返すことが多く、「ー1.234」のような返しで
+  // 正の値が負に化けるおそれがあった。先頭の記号と明示の言葉だけを符号とみなす。
+  let neg=false;
+  if(/^(まいなす|マイナス|マイナ|minus)/i.test(t)){
+    neg=true;
+    t=t.replace(/^(まいなす|マイナス|マイナ|minus)/i,'');
+  }else if(/^[-−‐‑‒–—ー－]/.test(t)){
+    neg=true;
+    t=t.replace(/^[-−‐‑‒–—ー－]+/,'');
+  }else if(/(まいなす|マイナス|minus)/i.test(t)){
+    // 「後視 マイナス1.234」のように途中に入る言い方も拾う
+    neg=true;
+  }
+  // 残ったダッシュ・長音は符号ではないので、数値の読み取りから外す
+  t=t.replace(/[-−‐‑‒–—ー－]/g,' ');
+
+  const m=t.match(/[\d]+\.[\d]+|[\d]+/);
+  if(!m)return null;
+  const v=parseFloat(m[0]);
+  if(!isFinite(v))return null;
+  return neg?-v:v;
 }
 
 // ===== OCR =====
@@ -3115,7 +3230,9 @@ async function runOcr(du){
     '- distance: 水平距離（Hd / D / 距離 などのラベルが付いた値、単位m）。表示が無ければ null。',
     '- 水平距離を reading に入れないでください。',
     '- 標尺読み値が判別できない、または複数の候補があってどれか決められない場合は reading を null にしてください。',
-    '- 単位記号や記号は含めず、数字と小数点のみにしてください。'
+    '- 標尺を逆さに立てて軒天や窓枠など器械より上の点を測ると、液晶にマイナスの値が表示されます。',
+    '  読み値の先頭にマイナス記号が見えるときは、必ず付けたまま返してください（例: "-1.234"）。',
+    '- 単位記号（m など）やラベルは含めず、数字・小数点・先頭のマイナス記号だけにしてください。'
   ].join('\n');
   // 送信サイズを控えておく。失敗したとき「縮小が効いていたのか」「回線の問題か」を
   // 画面上で切り分けられるようにするため。
@@ -3313,9 +3430,51 @@ function openPV(id){
   document.getElementById('pv').style.display='block';
   document.getElementById('pv').scrollIntoView({behavior:'smooth',block:'start'});
 }
-function closePV(){document.getElementById('pv').style.display='none';pvId=null;
+function closePV(){document.getElementById('pv').style.display='none';pvId=null;ocrPvRef=null;
   // 液晶の控えを開いていた場合に備えて、測点写真用の表示に戻しておく
   const rt=document.getElementById('pv-retake');if(rt)rt.style.display='';
+  const ap=document.getElementById('pv-asphoto');if(ap)ap.style.display='none';
+}
+
+// 測点写真を削除する。IndexedDBの実体と、行が持っている画像の両方を消す。
+// 片方だけ消すと、画面からは消えたのに次回の読み込みで戻ってくる。
+function deleteRowPhoto(){
+  if(!pvId)return;
+  const{id,dir}=pvId;
+  const arr=dir==='out'?rows:rowsReturn;
+  const r=arr.find(x=>x.id===id);
+  if(!r||!r.photo){closePV();return;}
+  if(!confirm(`「${r.point||'測点'}」の写真を削除します。\n元に戻せません。よろしいですか？`))return;
+  r.photo=null;
+  deletePhotoFromDB(currentRouteId,dir,id);
+  closePV();
+  renderTbl();
+  markDirty();
+}
+
+// 液晶の控えを、その測点の写真として保存する。
+// 控えはOCRの記録用で写真付き観測記録には出ないため、残したい場合の受け皿。
+let ocrPvRef=null;
+async function ocrImgToRowPhoto(){
+  if(!ocrPvRef)return;
+  const{rowId,field,dir}=ocrPvRef;
+  const img=getOcrImg(dir,rowId,field);
+  if(!img){alert('この欄には液晶の画像が残っていません。');return;}
+  const arr=dir==='out'?rows:rowsReturn;
+  const r=arr.find(x=>x.id===rowId);
+  if(!r){alert('対象の行が見つかりませんでした。');return;}
+  if(r.photo&&!confirm(`「${r.point||'測点'}」には既に測点写真があります。\nこの液晶写真で置き換えますか？`))return;
+  try{
+    // 測点写真と同じ大きさに縮めてから保存する（容量を揃えるため）
+    const small=await shrinkImage(img,PHOTO_MAX_SIDE,PHOTO_QUALITY);
+    r.photo=small;
+    await savePhotoToDB(dir,rowId,small);
+    closePV();
+    renderTbl();
+    markDirty();
+  }catch(e){
+    alert('保存できませんでした。もう一度お試しください。');
+  }
 }
 
 // 液晶OCRの控えを表示する。測点写真と同じビューアを使い回す。
@@ -3325,10 +3484,12 @@ function openOcrImg(rowId,field,dir){
   const arr=dir==='out'?rows:rowsReturn;
   const r=arr.find(x=>x.id===rowId)||{};
   const lbs={bs:'後視 BS',fs:'前視 FS',is_:'中間視 IS'};
-  pvId=null; // 「撮り直す」は測点写真用の機能なので、ここでは無効にする
+  pvId=null; // 「撮り直す」「削除」は測点写真用の機能なので、ここでは無効にする
+  ocrPvRef={rowId,field,dir};
   document.getElementById('pv-title').textContent='読み取り時の液晶 — '+((r.point||'測点')+' '+(lbs[field]||'')).trim();
   document.getElementById('pv-img').src=img;
   const rt=document.getElementById('pv-retake');if(rt)rt.style.display='none';
+  const ap=document.getElementById('pv-asphoto');if(ap)ap.style.display='';
   document.getElementById('ocr').style.display='none';
   document.getElementById('pv').style.display='block';
   document.getElementById('pv').scrollIntoView({behavior:'smooth',block:'start'});
@@ -4037,7 +4198,7 @@ function renderPointComparison(){
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
   const eb=parseFloat(document.getElementById('bm-e').value)||0;
   const outMap=getGHByPoint(rows.filter(r=>!r.remeasure),sb,kM);
-  const retMap=hasRet?getGHByPoint(rowsReturn,eb,kM):{};
+  const retMap=hasRet?getGHByPoint(rowsReturn,retStartBM(),kM):{};
   const remMap=hasRemeas?getRemeasGHByPoint(kM):{};
 
   const allPoints=[...new Set([...Object.keys(outMap),...Object.keys(retMap),...Object.keys(remMap)])];
@@ -4126,6 +4287,160 @@ function addReMeasure(pointName){
 }
 
 // ===== CHECKS =====
+// ===== 観測表の見出し追従・横スクロールの案内 =====
+// .tbl-wrap は横スクロール用の枠なので、その中で position:sticky を使っても
+// 画面上部には張り付かない（縦にスクロールしているのはページ側のため）。
+// そこで見出しの複製を position:fixed で画面に固定し、横スクロール量だけ
+// 同じ位置へずらして追従させる。複製側も .otbl なので、測点列の固定は
+// CSSがそのまま効く。
+let _hdTick=false;
+function obsWrap(){
+  const t=document.getElementById('tab-obs');
+  if(!t)return null;
+  return t.querySelector('.tbl-wrap');
+}
+function buildFloatHeader(){
+  const wrap=obsWrap();
+  const float=document.getElementById('obs-hd-float');
+  if(!wrap||!float)return;
+  const srcHead=wrap.querySelector('.otbl thead');
+  const dstHead=float.querySelector('thead');
+  if(!srcHead||!dstHead)return;
+  dstHead.innerHTML=srcHead.innerHTML;
+}
+function updateScrollHint(){
+  const wrap=obsWrap();
+  const hint=document.getElementById('tbl-hint');
+  if(!wrap||!hint)return;
+  // 隠れている列があるときだけ案内を出す。端まで寄せても出したままにすると
+  // 現場では邪魔なだけなので、残りが20px以下になったら引っ込める。
+  const rest=wrap.scrollWidth-wrap.clientWidth-wrap.scrollLeft;
+  hint.style.display=(wrap.scrollWidth-wrap.clientWidth>8&&rest>20)?'':'none';
+}
+function syncObsHeader(){
+  const wrap=obsWrap();
+  const float=document.getElementById('obs-hd-float');
+  if(!wrap||!float)return;
+  const tab=document.getElementById('tab-obs');
+  const kb=document.getElementById('kb-bar');
+  const kbOpen=kb&&getComputedStyle(kb).display!=='none';
+  const head=wrap.querySelector('.otbl thead');
+  // 横位置は隠れている間も合わせておく。出た瞬間にずれて見えるのを防ぐ。
+  const sc=document.getElementById('obs-hd-scroll');
+  if(sc)sc.scrollLeft=wrap.scrollLeft;
+  if(!head||!tab||tab.style.display==='none'||kbOpen){float.style.display='none';return;}
+  const r=wrap.getBoundingClientRect();
+  const hdH=head.getBoundingClientRect().height;
+  // 本物の見出しが画面の上に出ていて、かつ表がまだ画面に残っている間だけ出す
+  if(!(r.top<0&&r.bottom>hdH+12)){float.style.display='none';return;}
+  const dst=float.querySelectorAll('thead th');
+  const src=head.querySelectorAll('th');
+  if(src.length!==dst.length){buildFloatHeader();return syncObsHeader();}
+  float.style.display='block';
+  float.style.left=r.left+'px';
+  float.style.width=r.width+'px';
+  const srcTbl=wrap.querySelector('.otbl');
+  const dstTbl=float.querySelector('table');
+  if(srcTbl&&dstTbl)dstTbl.style.width=srcTbl.getBoundingClientRect().width+'px';
+  src.forEach((th,i)=>{dst[i].style.width=th.getBoundingClientRect().width+'px';});
+  if(sc)sc.scrollLeft=wrap.scrollLeft;
+}
+function refreshObsScrollUI(){
+  if(_hdTick)return;
+  _hdTick=true;
+  requestAnimationFrame(()=>{
+    _hdTick=false;
+    try{syncObsHeader();updateScrollHint();}catch(e){}
+  });
+}
+function initObsScrollUI(){
+  const wrap=obsWrap();
+  if(!wrap)return;
+  buildFloatHeader();
+  wrap.addEventListener('scroll',refreshObsScrollUI,{passive:true});
+  window.addEventListener('scroll',refreshObsScrollUI,{passive:true});
+  window.addEventListener('resize',refreshObsScrollUI);
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',refreshObsScrollUI);
+  refreshObsScrollUI();
+}
+
+// ===== 測量情報の折りたたみ =====
+// 現場では作業名や観測者を一度入れたら触らないことが多く、画面の上半分を
+// 占めていると観測表が見えにくい。閉じているときは要点だけ1行で出す。
+function toggleMI(open){
+  const body=document.getElementById('mi-body');
+  const caret=document.getElementById('mi-caret');
+  if(!body)return;
+  const next=(typeof open==='boolean')?open:(body.style.display==='none');
+  body.style.display=next?'':'none';
+  if(caret)caret.textContent=next?'▾':'▸';
+  if(typeof open!=='boolean'){
+    try{localStorage.setItem('suijun_mi_open',next?'1':'0');}catch(e){}
+  }
+  updateMISummary();
+}
+function updateMISummary(){
+  const el=document.getElementById('mi-summary');
+  const body=document.getElementById('mi-body');
+  if(!el||!body)return;
+  if(body.style.display!=='none'){el.textContent='';return;}
+  const v=id=>((document.getElementById(id)||{}).value||'').trim();
+  const parts=[];
+  if(v('proj'))parts.push(v('proj'));
+  if(v('date'))parts.push(v('date'));
+  const sb=v('bm-s'),eb=v('bm-e');
+  if(sb||eb)parts.push(`BM ${sb||'—'}→${eb||'—'}`);
+  const k=parseFloat(v('k-corr'));
+  if(!isNaN(k)&&k!==0)parts.push(`K ${v('k-corr')}mm`);
+  el.textContent=parts.length?parts.join('　'):'タップして入力';
+}
+function applyMIState(){
+  let open=true;
+  try{if(localStorage.getItem('suijun_mi_open')==='0')open=false;}catch(e){}
+  toggleMI(open);
+}
+
+// ===== 復路の種類 =====
+// 'rev'  = 逆順（BM2→…→BM1）通常の往復観測
+// 'same' = 同順（BM1→…→BM2）ループ観測、または同じ向きでもう一周観測した場合
+// 同順のときは復路も「起点BM」から始まる。ここを終点BM固定にしていたため、
+// 同順を選んでも復路のGHが丸ごとずれ、往復較差・最確値・復路閉合差の式も
+// 逆順用のままになっていた。向きによって式が変わるので、以下の関数に集約する。
+function getRetDir(){
+  const el=document.getElementById('ret-dir');
+  return el&&el.value==='same'?'same':'rev';
+}
+function retSameDir(){return getRetDir()==='same';}
+// 復路の起点標高（同順＝起点BM／逆順＝終点BM）
+function retStartBM(){
+  const sb=parseFloat(document.getElementById('bm-s').value)||0;
+  const eb=parseFloat(document.getElementById('bm-e').value)||0;
+  return retSameDir()?sb:eb;
+}
+// 復路が到達すべき既知BM（同順＝終点BM／逆順＝起点BM）
+function retKnownBM(){
+  const sb=parseFloat(document.getElementById('bm-s').value)||0;
+  const eb=parseFloat(document.getElementById('bm-e').value)||0;
+  return retSameDir()?eb:sb;
+}
+// 往復較差と最確値。逆順は復路の高低差が符号反転するので和が較差になるが、
+// 同順は往路・復路が同じ向きなので差が較差、和の平均が最確値になる。
+function ofukuStats(out,ret){
+  const same=retSameDir();
+  return{
+    korsa: same ? out.diff-ret.diff : out.diff+ret.diff,
+    best:  same ? (out.diff+ret.diff)/2 : (out.diff-ret.diff)/2
+  };
+}
+function onRetDirChange(){
+  const el=document.getElementById('ret-dir');
+  const hint=document.getElementById('ret-dir-note');
+  if(hint)hint.textContent=retSameDir()
+    ?'復路は起点BMから計算します（ループ・2周目）'
+    :'復路は終点BMから計算します（通常の往復）';
+  markDirty();renderTbl();runChecks();
+}
+
 function calcDir(arr){
   const K=parseFloat(document.getElementById('k-corr').value)||0,kM=K/1000;
   let sBS=0,sFS=0,n=0;
@@ -4204,10 +4519,10 @@ function runChecks(){
   document.getElementById('kf-out').textContent=out.diff.toFixed(4)+' m';
   document.getElementById('kf-ret').textContent=hasRet?ret.diff.toFixed(4)+' m':'—';
   if(hasRet){
-    const korsa=out.diff+ret.diff,n2=Math.max(out.n,ret.n);
+    const{korsa,best}=ofukuStats(out,ret);
+    const n2=Math.max(out.n,ret.n);
     const alMM=getTolMM(n2);
     const ok2=alMM!==null?Math.abs(korsa*1000)<=alMM:null;
-    const best=(out.diff-ret.diff)/2;
     document.getElementById('kf-kor').textContent=(korsa*1000).toFixed(1)+' mm';
     document.getElementById('kf-allow').textContent=alMM!==null?'±'+alMM.toFixed(0)+' mm':'許容値未入力';
     document.getElementById('kf-best').textContent=best.toFixed(4)+' m';
@@ -4223,17 +4538,17 @@ function runChecks(){
   const retEl=id=>document.getElementById(id);
   if(hasRetData){
     const retC=calcDir(rowsReturn);
-    const ebV=eb!==null?eb:0;
-    const sbV=parseFloat(document.getElementById('bm-s').value)||0;
-    // 復路: 起点=eb, 実測終点BM = eb + (ΣBS_ret - ΣFS_ret)
-    const rEn=ebV+retC.diff;
-    const rCl=rEn-sbV; // 既知終点BM(sb)との差
+    // 復路の起点は向きによって変わる（逆順=終点BM／同順=起点BM）。
+    const rStart=retStartBM();
+    const rKnown=retKnownBM();
+    const rEn=rStart+retC.diff;
+    const rCl=rEn-rKnown;
     const alMMr=getTolMM(retC.n);
     retEl('r-bs').textContent=retC.sBS.toFixed(3);
     retEl('r-fs').textContent=retC.sFS.toFixed(3);
     retEl('r-df').textContent=retC.diff.toFixed(3);
     retEl('r-en').textContent=rEn.toFixed(3);
-    retEl('r-kn').textContent=sbV.toFixed(3);
+    retEl('r-kn').textContent=rKnown.toFixed(3);
     retEl('r-cl').textContent=(rCl*1000).toFixed(1)+' mm';
     retEl('r-cl').className='sv '+(alMMr!==null?(Math.abs(rCl*1000)<=alMMr?'ok':'ng'):'');
     const lbl2=retEl('rk-cl-label');
@@ -4298,7 +4613,7 @@ function runJunsoku(cl,out,ret,hasRet){
     if(!hasRet)      put(1,base,'—','復路未入力','warn');
     else if(!hasS)   put(1,base,'—','距離S未入力','warn');
     else{
-      const korsaMM=Math.abs((out.diff+ret.diff)*1000);
+      const korsaMM=Math.abs(ofukuStats(out,ret).korsa*1000);
       const allow=g.ofuku*rootS;
       const ok=korsaMM<=allow;
       put(1,`往復観測値の較差（許容 ±${allow.toFixed(1)}mm）`,
@@ -4354,7 +4669,7 @@ function printReport(){
   const{sBS,sFS,diff,ce,cl,al,n}=getCalc();
   const out=calcDir(rows),ret=calcDir(rowsReturn),hasRet=rowsReturn.some(r=>r.bs!==''||r.fs!=='');
   // 点検タブと同じ許容値ロジックを使用（直接mm入力 or 係数式）。未設定時はnull。
-  const korsa=out.diff+ret.diff,n2=Math.max(out.n,ret.n),alMM=getTolMM(n2),best=(out.diff-ret.diff)/2;
+  const{korsa,best}=ofukuStats(out,ret);const n2=Math.max(out.n,ret.n),alMM=getTolMM(n2);
   const korsaOK=alMM!==null?Math.abs(korsa*1000)<=alMM:null;
   const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>成果表 ${esc(proj)}</title>
 <style>@page{size:A4;margin:15mm 18mm 20mm;}
@@ -4384,7 +4699,7 @@ table{border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:9pt;}th{ba
 <h1>水準測量成果表</h1>
 <div class="ig"><div><div class="lbl">路線名</div><div class="val">${esc(routeName)}</div></div><div><div class="lbl">作業名</div><div class="val">${esc(proj)}</div></div><div><div class="lbl">測量日</div><div class="val">${esc(date)}</div></div><div><div class="lbl">担当者</div><div class="val">${esc(worker)}</div></div><div><div class="lbl">天候</div><div class="val">${esc(wx)}</div></div><div><div class="lbl">器差K</div><div class="val">${K?K.toFixed(3)+' mm':'—'}</div></div><div><div class="lbl">起点BM</div><div class="val">${sb.toFixed(3)} m</div></div><div><div class="lbl">終点BM</div><div class="val">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div><div class="lbl">測点/FS数</div><div class="val">${rows.length}/${n}</div></div></div>
 <h2>往路観測記録</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rows,sb,kM,'#185FA5')}</tbody></table>
-${hasRet?`<h2>復路観測記録</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rowsReturn,parseFloat(eb)||0,kM,'#d97706')}</tbody></table>`:''}
+${hasRet?`<h2>復路観測記録${retSameDir()?'（同順 BM1→…→BM2）':'（逆順 BM2→…→BM1）'}</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rowsReturn,retStartBM(),kM,'#d97706')}</tbody></table>`:''}
 <h2>集計・点検</h2><div class="rg"><div class="ri"><div class="rl">ΣBS</div><div class="rv">${sBS.toFixed(3)} m</div></div><div class="ri"><div class="rl">ΣFS</div><div class="rv">${sFS.toFixed(3)} m</div></div><div class="ri"><div class="rl">ΣBS－ΣFS</div><div class="rv">${diff.toFixed(3)} m</div></div><div class="ri"><div class="rl">実測終点BM</div><div class="rv">${ce.toFixed(3)} m</div></div><div class="ri"><div class="rl">既知終点BM</div><div class="rv">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div class="ri"><div class="rl">閉合差</div><div class="rv ${cl!==null?(Math.abs(cl)<=al?'ok':'ng'):''}">${cl!==null?((cl*1000).toFixed(1)+' mm'):'—'}</div></div></div>
 ${hasRet?`<h2>往復比較</h2><table><thead><tr><th style="text-align:left;">項目</th><th>往路</th><th>復路</th><th>判定</th></tr></thead><tbody><tr><td>総高低差(m)</td><td>${out.diff.toFixed(4)}</td><td>${ret.diff.toFixed(4)}</td><td></td></tr><tr><td>往復較差</td><td colspan="2" style="text-align:center;font-weight:500;${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}">${(korsa*1000).toFixed(1)} mm</td><td style="${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}font-weight:500;">${korsaOK===null?'許容値未入力':(korsaOK?'合格 ✓':'不合格 ✗')}</td></tr><tr><td>許容較差</td><td colspan="2" style="text-align:center;">${alMM!==null?'±'+alMM.toFixed(0)+' mm':'—'}</td><td></td></tr><tr><td>最確値</td><td colspan="2" style="text-align:center;font-weight:500;font-size:11pt;">${best.toFixed(4)} m</td><td></td></tr></tbody></table>`:''}
 <h2>現場メモ</h2><div class="memo">${esc(document.getElementById('memo').value||'（記録なし）')}</div>
@@ -4431,7 +4746,7 @@ function buildPrev(){
     L.push((r.point||'—').padEnd(10)+(r.bs!==''?parseFloat(r.bs).toFixed(3):'—').padStart(7)+(r.fs!==''?parseFloat(r.fs).toFixed(3):'—').padStart(8)+(r.is_!==''?parseFloat(r.is_).toFixed(3):'—').padStart(8)+(ihD||'—').padStart(8)+(ghV!==''?parseFloat(ghV).toFixed(3):'—').padStart(8)+gps+ph);});
   L.push('------------------------------',`ΣBS=${sBS.toFixed(3)}  ΣFS=${sFS.toFixed(3)}  差=${diff.toFixed(3)}`,`実測終点BM=${ce.toFixed(3)} m`);
   if(document.getElementById('bm-e').value)L.push(`閉合差=${cl!==null?(cl*1000).toFixed(1)+' mm':'—'}`);
-  if(rowsReturn.some(r=>r.bs!==''||r.fs!=='')){const out=calcDir(rows),ret=calcDir(rowsReturn);L.push(`往復較差=${((out.diff+ret.diff)*1000).toFixed(1)} mm  最確値=${((out.diff-ret.diff)/2).toFixed(4)} m`);}
+  if(rowsReturn.some(r=>r.bs!==''||r.fs!=='')){const out=calcDir(rows),ret=calcDir(rowsReturn);const{korsa,best}=ofukuStats(out,ret);L.push(`往復較差=${(korsa*1000).toFixed(1)} mm  最確値=${best.toFixed(4)} m`);}
   L.push('==============================');
   prevEl.textContent=L.join('\n');
 }
@@ -4453,7 +4768,7 @@ async function expCSV(){
   try{
     const res=await fetch(LICENSE_WORKER_BASE+'/export/csv',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,K,sb,eb,rows:rowsNoPhoto(rows),rowsReturn:rowsNoPhoto(rowsReturn)}})
+      body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,K,sb,eb,retDir:getRetDir(),hasEb:document.getElementById('bm-e').value!=='',rows:rowsNoPhoto(rows),rowsReturn:rowsNoPhoto(rowsReturn)}})
     });
     const result=await res.json();
     if(result.ok){
@@ -4515,7 +4830,7 @@ const loaded=loadFromStorage();
 if(!loaded||routes.length===0){
   const id='r'+Date.now(),today=new Date().toISOString().split('T')[0];
   const mk=(pts)=>pts.map((p,i)=>({id:i,point:p,bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null}));
-  routes=[{id,name:'路線 1',createdAt:new Date().toISOString(),proj:'',date:today,worker:'',wx:'晴',bmStart:'',bmEnd:'',kCorr:'',memo:'',
+  routes=[{id,name:'路線 1',createdAt:new Date().toISOString(),proj:'',date:today,worker:'',wx:'晴',bmStart:'',bmEnd:'',kCorr:'',retDir:'rev',memo:'',
     rows:mk(['BM.1','No.1','BM.2']),rowsReturn:mk(['BM.2','No.1','BM.1'])}];
   currentRouteId=id;
 }
@@ -4540,10 +4855,14 @@ checkStorageUsage();
 newSkPage();
 // 観測者名datalist初期化
 updateWorkerDatalist();
+// 観測表の見出し追従・横スクロールの案内
+try{ initObsScrollUI(); }catch(e){}
 </script>
 
 <!-- 診断パネル：URLの末尾に #debug を付けたときだけ表示する。
      実機でのみ起きる position:fixed の不具合を数値で確認するためのもの。 -->
+<!-- 観測表の見出しを画面上部に追従させるための複製。中身はJSで作る。 -->
+<div id="obs-hd-float"><div id="obs-hd-scroll"><table class="otbl"><thead></thead></table></div></div>
 <div id="dbg" style="display:none;position:fixed;left:6px;right:6px;bottom:6px;z-index:9999;
   background:rgba(20,20,22,.92);color:#8CE99A;font:11px/1.5 ui-monospace,monospace;
   padding:8px 10px;border-radius:8px;white-space:pre;pointer-events:none;"></div>

@@ -274,6 +274,13 @@ function defineTests(){
     });
     // 事業損失の建物調査では軒天・窓枠に標尺を逆さに当てるため、マイナスの読みが
     // 頻繁に出る。符号を取りこぼすと値が反転し、数字自体は正しいので気づきにくい。
+    // 長音「ー」は日本語の音声認識が語中に返しやすい。符号として扱うのは先頭だけにし、
+    // 語中の長音で正の値が負に化けないようにしている。
+    check('語中の長音で符号が化けない', () => {
+      eq(W.voiceToNum('1ー234'),      1,     '語中の長音は符号にしない');
+      eq(W.voiceToNum('1.234'),       1.234, '素の値はそのまま');
+      eq(W.voiceToNum('ごーてんさん'),  null,  '数字が無ければnull');
+    });
     check('マイナスの読みを取りこぼさない', () => {
       eq(W.voiceToNum('マイナス 1.234'), -1.234, '「マイナス」と数字の間に空白');
       eq(W.voiceToNum('マイナス　1.234'), -1.234, '全角の空白');
@@ -367,6 +374,165 @@ function defineTests(){
       const svg = ev('SHARE_QR_SVG');
       ok(svg.indexOf('<svg') === 0, 'SVGが入っている');
       ok(svg.length > 500, '中身がある');
+    });
+  });
+
+  group('復路の向き（逆順・同順）', () => {
+    // 同順（ループ・2周目）では復路も起点BMから始まる。ここが終点BM固定だった
+    // ため、同順を選ぶと復路のGHが丸ごとずれ、往復較差・最確値・復路閉合差の
+    // 式も逆順用のままになっていた。
+    const setup = dir => {
+      ev("openRoute(routes[0].id)");
+      W.document.getElementById('bm-s').value = '10';
+      W.document.getElementById('bm-e').value = '11';
+      ev("rows=[{id:1,point:'BM1',bs:'1.500',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null},{id:2,point:'TP1',bs:'1.200',fs:'0.800',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null},{id:3,point:'BM2',bs:'',fs:'0.700',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      ev("rowsReturn=JSON.parse(JSON.stringify(rows))");
+      ev("setDir('ret')");
+      W.document.getElementById('ret-dir').value = dir;
+      ev("onRetDirChange()");
+      ev("renderTbl();runChecks()");
+    };
+
+    check('同順では復路も起点BMから計算される', () => {
+      setup('same');
+      eq(W.document.querySelector('#obs-tb td:nth-child(5)').textContent, '10.000', '復路1行目のGH');
+    });
+
+    check('逆順では復路は終点BMから計算される', () => {
+      setup('rev');
+      eq(W.document.querySelector('#obs-tb td:nth-child(5)').textContent, '11.000', '復路1行目のGH');
+    });
+
+    check('往復較差と最確値の式が向きで切り替わる', () => {
+      // 同じ観測値を同順で2周すれば較差は0、最確値は高低差そのもの
+      setup('same');
+      eq(W.document.getElementById('kf-kor').textContent, '0.0 mm', '同順の較差');
+      eq(W.document.getElementById('kf-best').textContent, '1.2000 m', '同順の最確値');
+      // 逆順なら往路＋復路の和になる（この観測値では0にならない）
+      setup('rev');
+      ok(W.document.getElementById('kf-kor').textContent !== '0.0 mm', '逆順は和で評価される');
+    });
+
+    check('復路が到達すべき既知BMが向きで入れ替わる', () => {
+      setup('same');
+      eq(W.document.getElementById('r-kn').textContent, '11.000', '同順の既知到達BM＝終点BM');
+      setup('rev');
+      eq(W.document.getElementById('r-kn').textContent, '10.000', '逆順の既知到達BM＝起点BM');
+    });
+
+    check('測点を同順でインポートすると向きも同順になる', () => {
+      setup('rev');
+      ev("viewMode='ret'");
+      ev("importReturnPoints('same')");
+      eq(W.document.getElementById('ret-dir').value, 'same', '復路の向き');
+    });
+
+    check('復路の向きが路線に保存される', () => {
+      setup('same');
+      ev("saveCurrentState()");
+      eq(ev("(routes.find(r=>r.id===currentRouteId)||{}).retDir"), 'same', '路線に保存された復路の向き');
+    });
+  });
+
+  group('測量情報の折りたたみ', () => {
+    check('開閉できて、閉じたときに要点が1行で出る', () => {
+      ev("openRoute(routes[0].id)");
+      W.document.getElementById('bm-s').value = '12.345';
+      ev("toggleMI(true)");
+      eq(W.document.getElementById('mi-body').style.display, '', '開いた状態');
+      ev("toggleMI()");
+      eq(W.document.getElementById('mi-body').style.display, 'none', '閉じた状態');
+      ok(W.document.getElementById('mi-summary').textContent.indexOf('12.345') >= 0,
+         '閉じたときの要約に起点BMが出る：' + W.document.getElementById('mi-summary').textContent);
+      ev("toggleMI()");
+      eq(W.document.getElementById('mi-body').style.display, '', '再度開いた状態');
+    });
+
+    check('開閉の状態が記憶される', () => {
+      ev("toggleMI(true)");
+      ev("toggleMI()");           // 閉じる → 記憶される
+      eq(ev("localStorage.getItem('suijun_mi_open')"), '0', '閉じた状態の記憶');
+      ev("applyMIState()");
+      eq(W.document.getElementById('mi-body').style.display, 'none', '記憶どおり閉じて起動');
+      ev("toggleMI()");           // 開く → 記憶される
+      eq(ev("localStorage.getItem('suijun_mi_open')"), '1', '開いた状態の記憶');
+    });
+  });
+
+  group('観測表のスクロール表示', () => {
+    const wrap = () => W.document.querySelector('#tab-obs .tbl-wrap');
+    const fill = n => {
+      ev("openRoute(routes[0].id)");
+      const rows = [];
+      for(let i=0;i<n;i++) rows.push({id:i+1,point:'P'+i,bs:'1.200',fs:'0.800',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows="+JSON.stringify(rows));
+      ev("renderTbl()");
+    };
+
+    check('観測表が外枠で囲まれている', () => {
+      fill(6);
+      const b = W.getComputedStyle(wrap()).borderTopWidth;
+      ok(parseFloat(b) > 0, '外枠の太さ：' + b);
+    });
+
+    check('測点列が左に固定されている', () => {
+      fill(6);
+      const c = W.document.querySelector('#obs-tb td:first-child');
+      eq(W.getComputedStyle(c).position, 'sticky', '測点セルの配置');
+      eq(W.getComputedStyle(c).left, '0px', '固定位置');
+      // 背景が透けると下の列が重なって読めなくなる
+      const bg = W.getComputedStyle(c).backgroundColor;
+      ok(bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent', '背景が不透明：' + bg);
+    });
+
+    check('浮かぶ見出しの列数が本物と一致する', () => {
+      fill(6);
+      ev("buildFloatHeader()");
+      const src = W.document.querySelectorAll('#tab-obs .tbl-wrap .otbl thead th').length;
+      const dst = W.document.querySelectorAll('#obs-hd-float thead th').length;
+      eq(dst, src, '複製した見出しの列数');
+    });
+
+    check('浮かぶ見出しが出て、横スクロールに追従する', () => {
+      // 本物の見出しが画面の上に出るまでスクロールしないと浮かぶ見出しは出ない
+      fill(30);
+      const w = wrap();
+      const y = W.scrollY + w.getBoundingClientRect().top + 60;
+      W.scrollTo(0, y);
+      w.scrollLeft = 90;
+      ev("syncObsHeader()");
+      const float = W.document.getElementById('obs-hd-float');
+      eq(float.style.display, 'block', '浮かぶ見出しの表示');
+      eq(W.document.getElementById('obs-hd-scroll').scrollLeft, w.scrollLeft, '見出し側のずれ量');
+      w.scrollLeft = 0;
+      W.scrollTo(0, 0);
+      ev("syncObsHeader()");
+      eq(float.style.display, 'none', '先頭に戻したら消える');
+    });
+
+    check('隠れた列があるときだけ横スクロールの案内が出る', () => {
+      fill(6);
+      const w = wrap();
+      w.scrollLeft = 0;
+      ev("updateScrollHint()");
+      const hint = W.document.getElementById('tbl-hint');
+      if(w.scrollWidth - w.clientWidth > 8){
+        ok(hint.style.display !== 'none', '隠れた列があるので案内が出る');
+        w.scrollLeft = w.scrollWidth;
+        ev("updateScrollHint()");
+        eq(hint.style.display, 'none', '端まで寄せたら消える');
+        w.scrollLeft = 0;
+      } else {
+        eq(hint.style.display, 'none', '隠れた列が無いので出ない');
+      }
+    });
+
+    check('観測入力タブ以外では浮かぶ見出しを出さない', () => {
+      fill(6);
+      ev("showTab('chk')");
+      ev("syncObsHeader()");
+      eq(W.document.getElementById('obs-hd-float').style.display, 'none', '点検タブでの表示');
+      ev("showTab('obs')");
     });
   });
 
