@@ -759,11 +759,12 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
   <div id="tab-sk" style="display:none;">
     <div class="ptrow" id="ptrow"></div>
     <div class="toolbar">
-      <button class="tb active" id="tb-pen" onclick="setTool('pen')">✏️</button>
-      <button class="tb" id="tb-marker" onclick="setTool('marker')">🖊</button>
-      <button class="tb" id="tb-pin" onclick="setTool('pin')">📍</button>
-      <button class="tb" id="tb-text" onclick="setTool('text')">T</button>
-      <button class="tb" id="tb-eraser" onclick="setTool('eraser')">◻</button>
+      <button class="tb active" id="tb-pen" onclick="setTool('pen')" title="ペン">✏️</button>
+      <button class="tb" id="tb-marker" onclick="setTool('marker')" title="マーカー">🖊</button>
+      <button class="tb" id="tb-pin" onclick="setTool('pin')" title="測点ピン">📍</button>
+      <button class="tb" id="tb-text" onclick="setTool('text')" title="文字">T</button>
+      <!-- 「◻」では何の道具か分からないという声があったので、文字で出す -->
+      <button class="tb" id="tb-eraser" onclick="setTool('eraser')" title="消しゴム" style="font-size:11px;padding:4px 8px;">消しゴム</button>
       <div class="sp"></div>
       <div class="cd active" style="background:#2563eb;" onclick="setColor('#2563eb',this)"></div>
       <div class="cd" style="background:#dc2626;" onclick="setColor('#dc2626',this)"></div>
@@ -777,6 +778,15 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <button class="tb" onclick="skUndo()">↩</button>
       <button class="tb" onclick="skClear()" title="このページを消す">🗑</button>
       <button class="tb" onclick="skClearAll()" title="全ページを消す" style="font-size:11px;padding:2px 8px;">全消去</button>
+    </div>
+    <!-- 文字の大きさ。以前はペンの太さに連動していて単独では変えられなかった。 -->
+    <div class="toolbar" id="tx-size-row" style="display:none;">
+      <span style="font-size:11px;color:var(--color-text-secondary);">文字の大きさ</span>
+      <button class="tb" id="txs-18" onclick="setTxSize(18)" style="font-size:11px;">小</button>
+      <button class="tb" id="txs-26" onclick="setTxSize(26)" style="font-size:13px;">中</button>
+      <button class="tb" id="txs-36" onclick="setTxSize(36)" style="font-size:15px;">大</button>
+      <button class="tb" id="txs-48" onclick="setTxSize(48)" style="font-size:17px;">特大</button>
+      <span style="font-size:11px;color:var(--color-text-secondary);flex:1;min-width:130px;">置いた文字を選ぶと Ａ＋／Ａ− でも変えられます</span>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
       <span style="font-size:11px;color:var(--color-text-secondary);">2本指でズーム・移動 ／ 1本指で描画</span>
@@ -3645,6 +3655,38 @@ function retakePhoto(){
 // ===== SKETCH =====
 const W=1000,H=750;
 let pages=[],curPage=0,sk_tool='pen',sk_color='#2563eb',bsz=3,sk_draw=false,sk_txInp=null,pendingPin=null;
+// 新しく置く文字の大きさ（キャンバス座標でのpx）。以前はペンの太さ×4だったため、
+// 文字だけ大きくしたいのにペンまで太くなり、実質変えられなかった。
+let sk_txSize=26;
+try{ const v=parseFloat(localStorage.getItem('suijun_txsize')); if(v>=10&&v<=80)sk_txSize=v; }catch(e){}
+const TX_SIZES=[18,26,36,48];
+function setTxSize(n){
+  sk_txSize=n;
+  try{ localStorage.setItem('suijun_txsize',String(n)); }catch(e){}
+  markTxSizeButtons();
+  // 文字を選んでいるときは、その文字の大きさも変える
+  const list=skTexts();
+  if(sk_selTx>=0&&list[sk_selTx]){
+    list[sk_selTx].size=n;
+    renderPins();pushH();
+  }
+}
+function markTxSizeButtons(){
+  TX_SIZES.forEach(n=>{
+    const b=document.getElementById('txs-'+n);
+    if(b)b.classList.toggle('active',n===sk_txSize);
+  });
+}
+// 選んだ文字を少しずつ大きく・小さくする
+function stepTxSize(mul){
+  const list=skTexts();
+  if(sk_selTx<0||!list[sk_selTx])return;
+  const cur=list[sk_selTx].size||26;
+  const next=Math.round(Math.max(10,Math.min(80,cur*mul)));
+  if(next===cur)return;
+  list[sk_selTx].size=next;
+  renderPins();pushH();
+}
 // スケッチのテキスト編集用の状態（実装は renderPins まわりにまとめてある）
 let sk_selTx=-1;     // 選択中テキストの添字（-1は未選択）
 let txDrag=null;     // ドラッグ中の状態
@@ -3856,7 +3898,10 @@ function skClearAll(){
   newSkPage(); // 白紙を1枚作る（switchPg と markSketchDirty もこの中で走る）
   renderThumbs();
 }
-function setTool(t){sk_tool=t;sk_selPin=-1;pinDrag=null;if(typeof hidePinMenu==='function')hidePinMenu();['pen','marker','pin','text','eraser'].forEach(n=>{const b=document.getElementById('tb-'+n);if(b)b.classList.toggle('active',n===t);});if(sk_txInp){sk_txInp.remove();sk_txInp=null;}
+function setTool(t){sk_tool=t;sk_selPin=-1;pinDrag=null;
+  const row=document.getElementById('tx-size-row');
+  if(row)row.style.display=(t==='text')?'flex':'none';
+  markTxSizeButtons();if(typeof hidePinMenu==='function')hidePinMenu();['pen','marker','pin','text','eraser'].forEach(n=>{const b=document.getElementById('tb-'+n);if(b)b.classList.toggle('active',n===t);});if(sk_txInp){sk_txInp.remove();sk_txInp=null;}
   // テキスト以外の道具に持ち替えたら選択状態は解除する（線を引くときに邪魔になるため）
   if(t!=='text'){sk_selTx=-1;hideTxMenu();renderPins();}}
 function setColor(c,el){sk_color=c;document.querySelectorAll('.cd').forEach(d=>d.classList.remove('active'));el.classList.add('active');}
@@ -4061,8 +4106,11 @@ function positionTxMenu(){
     // ズーム対象(#sk-vp)の外側に置く。中に入れると拡大率に合わせてボタンまで
     // 伸び縮みしてしまうため、測点ピンの吹き出し(#pin-pp)と同じ扱いにする。
     m.style.cssText='position:absolute;z-index:10;display:none;gap:6px;touch-action:auto;';
-    m.innerHTML='<button type="button" onclick="editSelectedText()" style="border:none;border-radius:7px;background:var(--accent);color:#fff;font-size:12px;font-weight:600;padding:6px 12px;">修正</button>'
-      +'<button type="button" onclick="deleteSelectedText()" style="border:none;border-radius:7px;background:#E24B4A;color:#fff;font-size:12px;font-weight:600;padding:6px 12px;">削除</button>';
+    const btn='border:none;border-radius:7px;color:#fff;font-size:12px;font-weight:600;padding:6px 10px;';
+    m.innerHTML='<button type="button" onclick="editSelectedText()" style="'+btn+'background:var(--accent);">修正</button>'
+      +'<button type="button" onclick="stepTxSize(0.8)" title="小さく" style="'+btn+'background:var(--color-text-secondary);">Ａ−</button>'
+      +'<button type="button" onclick="stepTxSize(1.25)" title="大きく" style="'+btn+'background:var(--color-text-secondary);">Ａ＋</button>'
+      +'<button type="button" onclick="deleteSelectedText()" style="'+btn+'background:#E24B4A;">削除</button>';
     cw.appendChild(m);
   }
   const cwR=cw.getBoundingClientRect();
@@ -4072,7 +4120,7 @@ function positionTxMenu(){
   const screenX=vp.ox+(b.x/W)*baseW*vp.scale;
   const screenY=vp.oy+(b.y/H)*baseW*vp.scale;
   m.style.display='flex';
-  m.style.left=Math.max(4,Math.min(screenX, cwR.width-130))+'px';
+  m.style.left=Math.max(4,Math.min(screenX, cwR.width-215))+'px';
   m.style.top=Math.max(4,screenY-38)+'px';
 }
 function editSelectedText(){
@@ -4095,7 +4143,7 @@ function placeText(x,y,editIdx){
   sk_txEditIdx=(typeof editIdx==='number')?editIdx:-1;
   const list=skTexts();
   const cur=(sk_txEditIdx>=0)?list[sk_txEditIdx]:null;
-  const size=cur?cur.size:Math.max(14,bsz*4);
+  const size=cur?cur.size:sk_txSize;
   const color=cur?cur.color:sk_color;
   const cw=document.getElementById('cw'),r=cw.getBoundingClientRect();
   const inp=document.createElement('input');inp.type='text';inp.placeholder='テキスト入力...';
@@ -4110,7 +4158,7 @@ function placeText(x,y,editIdx){
 function commitTx(inp,x,y,size,color){
   const t=inp.value.trim();
   const list=(pages[curPage]&&Array.isArray(pages[curPage].texts))?pages[curPage].texts:null;
-  const sz=size||Math.max(14,bsz*4), col=color||sk_color;
+  const sz=size||sk_txSize, col=color||sk_color;
   if(list){
     if(sk_txEditIdx>=0&&list[sk_txEditIdx]){
       // 修正：空にしたら削除とみなす
@@ -4797,12 +4845,12 @@ function printReport(){
   const korsaOK=alMM!==null?Math.abs(korsa*1000)<=alMM:null;
   const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>成果表 ${esc(proj)}</title>
 <style>@page{size:A4;margin:15mm 18mm 20mm;}
-.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:8px;padding:10px 14px;background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
-.sl-toolbar button{border:none;border-radius:8px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;padding:8px 16px;-webkit-tap-highlight-color:transparent;}
+.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:10px;padding:12px 14px;padding-top:calc(12px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
+.sl-toolbar button{border:none;border-radius:10px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:15px;font-weight:600;cursor:pointer;padding:13px 20px;min-height:48px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
 .sl-btn-back{background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.4)!important;}
 .sl-btn-print{background:#fff;color:#185FA5;}
-.sl-title{flex:1;color:rgba(255,255,255,0.85);font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sl-toolbar-spacer{height:52px;}
+.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sl-toolbar-spacer{height:calc(74px + env(safe-area-inset-top));}
 @media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
 *{box-sizing:border-box;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:10pt;color:#111;margin:0;}
 h1{font-size:14pt;text-align:center;margin-bottom:8pt;border-bottom:1.5pt solid #111;padding-bottom:4pt;}h2{font-size:10.5pt;margin:10pt 0 4pt;border-left:3pt solid #555;padding-left:5pt;}
@@ -4838,12 +4886,12 @@ function printSketch(){
   const imgs=pages.map(p=>{const c=document.createElement('canvas');c.width=W;c.height=H;const cx=c.getContext('2d');cx.drawImage(p.bg,0,0);cx.drawImage(p.dr,0,0);drawSkTexts(cx,p.texts,1);p.pins.forEach(pin=>{cx.save();cx.fillStyle='#E24B4A';cx.beginPath();cx.arc(pin.x,pin.y,11,0,Math.PI*2);cx.fill();cx.fillStyle='#fff';cx.font='bold 13px sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText('+',pin.x,pin.y);const tw=pin.name.length*8.5+16;cx.fillStyle='rgba(226,75,74,0.9)';cx.fillRect(pin.x+13,pin.y-13,tw,17);cx.fillStyle='#fff';cx.font='12px sans-serif';cx.textAlign='left';cx.fillText(pin.name,pin.x+18,pin.y-1);cx.restore();});return c.toDataURL('image/png');});
   const ph=imgs.map((s,i)=>`<div ${i>0?'style="page-break-before:always;"':''}><p style="font-size:9pt;color:#666;margin-bottom:5pt;">${esc(proj)} — スケッチ ${i+1}/${imgs.length}</p><img src="${s}" style="width:100%;max-height:235mm;object-fit:contain;display:block;"></div>`).join('');
   const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>スケッチ</title><style>@page{size:A4;margin:15mm;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;margin:0;}h1{font-size:13pt;text-align:center;margin-bottom:8pt;border-bottom:1pt solid #333;padding-bottom:4pt;}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}
-.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:8px;padding:10px 14px;background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
-.sl-toolbar button{border:none;border-radius:8px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;padding:8px 16px;-webkit-tap-highlight-color:transparent;}
+.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:10px;padding:12px 14px;padding-top:calc(12px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
+.sl-toolbar button{border:none;border-radius:10px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:15px;font-weight:600;cursor:pointer;padding:13px 20px;min-height:48px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
 .sl-btn-back{background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.4)!important;}
 .sl-btn-print{background:#fff;color:#185FA5;}
-.sl-title{flex:1;color:rgba(255,255,255,0.85);font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sl-toolbar-spacer{height:52px;}
+.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sl-toolbar-spacer{height:calc(74px + env(safe-area-inset-top));}
 @media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
 </style></head><body><div class="sl-toolbar">
   <button class="sl-btn-back" onclick="window.close()">← 戻る</button>
@@ -4981,6 +5029,8 @@ newSkPage();
 updateWorkerDatalist();
 // 観測表の見出し追従・横スクロールの案内
 try{ initObsScrollUI(); }catch(e){}
+// 文字サイズボタンの初期表示
+try{ markTxSizeButtons(); }catch(e){}
 </script>
 
 <!-- 診断パネル：URLの末尾に #debug を付けたときだけ表示する。

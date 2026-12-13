@@ -408,6 +408,78 @@ function defineTests(){
     });
   });
 
+  group('スケッチの道具', () => {
+    check('消しゴムが文字で分かるようになっている', () => {
+      const b = W.document.getElementById('tb-eraser');
+      ok(b.textContent.indexOf('消しゴム') >= 0, '表示：' + b.textContent);
+      eq(b.getAttribute('title'), '消しゴム', 'PCでの説明');
+    });
+
+    check('文字の大きさの行は文字ツールのときだけ出る', () => {
+      ev("setTool('text')");
+      eq(W.document.getElementById('tx-size-row').style.display, 'flex', '文字ツール');
+      ev("setTool('pen')");
+      eq(W.document.getElementById('tx-size-row').style.display, 'none', 'ペン');
+      ev("setTool('eraser')");
+      eq(W.document.getElementById('tx-size-row').style.display, 'none', '消しゴム');
+      ev("setTool('text')");
+    });
+
+    check('選んだ大きさで新しい文字が置かれる', () => {
+      ev("newSkPage()");
+      ev("setTool('text')");
+      ev("sk_selTx=-1");
+      ev("setTxSize(48)");
+      ev("placeText(100,100)");
+      ev("sk_txInp.value='軒天'");
+      ev("commitTx(sk_txInp,100,100,sk_txSize,sk_color)");
+      const list = ev("pages[curPage].texts");
+      eq(list[list.length-1].size, 48, '置いた文字の大きさ');
+      eq(list[list.length-1].text, '軒天', '置いた文字');
+    });
+
+    check('置いた文字をＡ＋／Ａ−で変えられる', () => {
+      ev("newSkPage()");
+      ev("pages[curPage].texts=[{x:200,y:200,text:'窓枠',color:'#111827',size:26}]");
+      ev("sk_selTx=0");
+      ev("stepTxSize(1.25)");
+      eq(ev("pages[curPage].texts[0].size"), 33, '大きく');
+      ev("stepTxSize(0.8)");
+      eq(ev("pages[curPage].texts[0].size"), 26, '小さく');
+    });
+
+    check('文字の大きさに上限と下限がある', () => {
+      ev("newSkPage()");
+      ev("pages[curPage].texts=[{x:200,y:200,text:'あ',color:'#111827',size:26}]");
+      ev("sk_selTx=0");
+      for(let i=0;i<30;i++) ev("stepTxSize(1.25)");
+      ok(ev("pages[curPage].texts[0].size") <= 80, '上限：' + ev("pages[curPage].texts[0].size"));
+      for(let i=0;i<40;i++) ev("stepTxSize(0.8)");
+      ok(ev("pages[curPage].texts[0].size") >= 10, '下限：' + ev("pages[curPage].texts[0].size"));
+      ev("sk_selTx=-1");
+    });
+
+    check('選んだ大きさが次回も覚えられている', () => {
+      ev("sk_selTx=-1");
+      ev("setTxSize(36)");
+      eq(ev("localStorage.getItem('suijun_txsize')"), '36', '記憶された大きさ');
+      ev("setTxSize(26)");
+    });
+  });
+
+  group('PDF画面の操作ボタン', () => {
+    check('戻る・印刷のボタンが指で押せる大きさになっている', async () => {
+      // 成果表PDF・スケッチPDFは別ウィンドウに書き出すため、生成元のCSSを確かめる
+      const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
+      const hits = src.match(/\.sl-toolbar button\{[^}]*\}/g) || [];
+      eq(hits.length, 2, '成果表PDFとスケッチPDFの2か所');
+      hits.forEach((css, i) => {
+        const m = css.match(/min-height:(\d+)px/);
+        ok(m && parseInt(m[1], 10) >= 44, (i ? 'スケッチ' : '成果表') + 'PDF：' + css);
+      });
+    });
+  });
+
   group('書き出すファイル名', () => {
     check('SiteLoggerと種類と路線名と日付が入る', () => {
       const name = ev(`(() => {
