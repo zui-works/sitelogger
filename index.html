@@ -3661,9 +3661,7 @@ let sk_txSize=26;
 try{ const v=parseFloat(localStorage.getItem('suijun_txsize')); if(v>=10&&v<=80)sk_txSize=v; }catch(e){}
 const TX_SIZES=[18,26,36,48];
 function setTxSize(n){
-  sk_txSize=n;
-  try{ localStorage.setItem('suijun_txsize',String(n)); }catch(e){}
-  markTxSizeButtons();
+  rememberTxSize(n);
   // 文字を選んでいるときは、その文字の大きさも変える
   const list=skTexts();
   if(sk_selTx>=0&&list[sk_selTx]){
@@ -3672,12 +3670,18 @@ function setTxSize(n){
   }
 }
 function markTxSizeButtons(){
+  // Ａ＋で33pxのような中間の大きさになることがあるので、
+  // ぴったり一致でなく「いちばん近い段階」に印を付ける。
+  let near=TX_SIZES[0];
+  TX_SIZES.forEach(n=>{ if(Math.abs(n-sk_txSize)<Math.abs(near-sk_txSize))near=n; });
   TX_SIZES.forEach(n=>{
     const b=document.getElementById('txs-'+n);
-    if(b)b.classList.toggle('active',n===sk_txSize);
+    if(b)b.classList.toggle('active',n===near);
   });
 }
-// 選んだ文字を少しずつ大きく・小さくする
+// 選んだ文字を少しずつ大きく・小さくする。
+// 変えた大きさは「次に置く文字の大きさ」としても覚える。覚えないと、
+// せっかく大きくしても次の文字がまた小さく出てきてしまう。
 function stepTxSize(mul){
   const list=skTexts();
   if(sk_selTx<0||!list[sk_selTx])return;
@@ -3685,7 +3689,14 @@ function stepTxSize(mul){
   const next=Math.round(Math.max(10,Math.min(80,cur*mul)));
   if(next===cur)return;
   list[sk_selTx].size=next;
+  rememberTxSize(next);
   renderPins();pushH();
+}
+// 次に置く文字の大きさとして覚える（ボタンの印も合わせる）
+function rememberTxSize(n){
+  sk_txSize=n;
+  try{ localStorage.setItem('suijun_txsize',String(n)); }catch(e){}
+  markTxSizeButtons();
 }
 // スケッチのテキスト編集用の状態（実装は renderPins まわりにまとめてある）
 let sk_selTx=-1;     // 選択中テキストの添字（-1は未選択）
@@ -3762,9 +3773,23 @@ function skStart(e){
     if(hit>=0){
       const t=skTexts()[hit];
       sk_selTx=hit;
+      // ここでは「次に置く文字の大きさ」を書き換えない。
+      // 触れただけで既定が変わると、小さい文字を動かしただけで
+      // 次に置く文字まで小さくなってしまう。大きさを変えるのは
+      // 小中大特大のボタンと Ａ＋／Ａ− を押したときだけにする。
       txDrag={idx:hit,dx:x-t.x,dy:y-t.y,moved:false};
       if(sk_txInp){sk_txInp.remove();sk_txInp=null;sk_txEditIdx=-1;}
       hideTxMenu();renderPins();
+      return;
+    }
+    // 文字を選んでいる最中の余白タップは「選択をやめたい」ことがほとんど。
+    // ここで新しい入力欄を出すと、解除のつもりが毎回入力になって邪魔になる。
+    // 選択中なら解除だけして終わり、次のタップで新規入力にする。
+    // 入力欄を開いている最中の余白タップも同じく、閉じるだけにする。
+    if(sk_selTx>=0||sk_txInp){
+      sk_selTx=-1;hideTxMenu();
+      if(sk_txInp){sk_txInp.blur();}   // 書きかけは確定させてから閉じる
+      renderPins();
       return;
     }
     sk_selTx=-1;hideTxMenu();renderPins();
@@ -4853,6 +4878,14 @@ function printReport(){
 .sl-toolbar-spacer{height:calc(74px + env(safe-area-inset-top));}
 @media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
 *{box-sizing:border-box;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:10pt;color:#111;margin:0;}
+/* 画面で見るときは、A4幅の表に合わせてページ全体が縮むのを避ける。
+   表だけを横スクロールにしておけば、上の操作欄は原寸のまま残る。
+   印刷のときは何も変えない（A4のレイアウトを崩さないため）。 */
+@media screen{
+  .sl-xscroll{overflow-x:auto;-webkit-overflow-scrolling:auto;margin-bottom:6pt;}
+  .sl-xscroll>table{margin-bottom:0;}
+}
+@media print{.sl-xscroll{overflow:visible!important;}}
 h1{font-size:14pt;text-align:center;margin-bottom:8pt;border-bottom:1.5pt solid #111;padding-bottom:4pt;}h2{font-size:10.5pt;margin:10pt 0 4pt;border-left:3pt solid #555;padding-left:5pt;}
 .ig{display:grid;grid-template-columns:repeat(3,1fr);gap:4pt;margin-bottom:10pt;border:0.5pt solid #aaa;padding:7pt;}.ig .lbl{font-size:7.5pt;color:#666;}.ig .val{font-size:9.5pt;font-weight:500;}
 table{border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:9pt;}th{background:#ececec;border:0.5pt solid #888;padding:3pt 4pt;text-align:center;}td{border:0.5pt solid #888;padding:2pt 4pt;text-align:right;}td:first-child{text-align:left;}
@@ -4868,6 +4901,62 @@ table{border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:9pt;}th{ba
   <button class="sl-btn-print" onclick="window.print()">🖨 印刷・PDF保存</button>
 </div>
 <div class="sl-toolbar-spacer"></div>
+<script>
+// 表はA4幅があるため、端末によってはページ全体が縮めて表示され、
+// 上の操作欄まで一緒に小さくなって押しづらくなる。
+// 操作欄だけは「いま見えている範囲」を基準に、原寸のまま置き直す。
+(function(){
+  var bar=document.querySelector('.sl-toolbar'), sp=document.querySelector('.sl-toolbar-spacer');
+  // 画面の表はそれぞれ横スクロールできる箱に入れる（印刷には影響しない）。
+  // このスクリプトは本文より前にあるので、読み込みが終わってから包む。
+  function wrapTables(){
+    try{
+      Array.prototype.forEach.call(document.querySelectorAll('body > table'),function(t){
+        var d=document.createElement('div'); d.className='sl-xscroll';
+        t.parentNode.insertBefore(d,t); d.appendChild(t);
+      });
+    }catch(e){}
+    if(typeof fit==='function')fit();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrapTables);
+  else wrapTables();
+  var vv=window.visualViewport;
+  if(!bar||!vv)return;
+  bar.style.transformOrigin='0 0';
+  // いまページが何倍で表示されているかを求める。
+  // visualViewport.scale は端末によって最初の縮小を返さないことがあるので、
+  // 「画面の幅 ÷ 見えている範囲の幅」でも測り、小さいほう（＝より縮んでいる
+  // と判断できるほう）を採る。どちらも取れなければ等倍として何もしない。
+  function pageScale(){
+    var s1=vv.scale||1;
+    var s2=(window.screen&&window.screen.width&&vv.width)?(window.screen.width/vv.width):1;
+    var s=Math.min(s1,s2);
+    if(!isFinite(s)||s<=0)return 1;
+    return Math.max(0.2,Math.min(3,s));
+  }
+  function fit(){
+    var s=pageScale();
+    if(Math.abs(s-1)<0.02){                 // ほぼ等倍のときは何もしない
+      bar.style.width=''; bar.style.transform='';
+    }else{
+      // 画面上の大きさが等倍のときと同じになるよう、逆向きに拡大する
+      bar.style.width=(vv.width*s)+'px';
+      bar.style.transform='translate('+vv.offsetLeft+'px,'+vv.offsetTop+'px) scale('+(1/s)+')';
+    }
+    if(sp)sp.style.height=(bar.getBoundingClientRect().height||74)+'px';
+  }
+  // 指で動かしている間は毎フレーム1回だけ置き直す（追従のカクつきを抑える）
+  var tick=false;
+  function onVV(){
+    if(tick)return; tick=true;
+    requestAnimationFrame(function(){ tick=false; fit(); });
+  }
+  vv.addEventListener('resize',onVV);
+  vv.addEventListener('scroll',onVV);
+  window.addEventListener('orientationchange',function(){setTimeout(fit,300);});
+  fit();
+})();
+<\/script>
 <h1>水準測量成果表</h1>
 <div class="ig"><div><div class="lbl">路線名</div><div class="val">${esc(routeName)}</div></div><div><div class="lbl">作業名</div><div class="val">${esc(proj)}</div></div><div><div class="lbl">測量日</div><div class="val">${esc(date)}</div></div><div><div class="lbl">担当者</div><div class="val">${esc(worker)}</div></div><div><div class="lbl">天候</div><div class="val">${esc(wx)}</div></div><div><div class="lbl">器差K</div><div class="val">${K?K.toFixed(3)+' mm':'—'}</div></div><div><div class="lbl">起点BM</div><div class="val">${sb.toFixed(3)} m</div></div><div><div class="lbl">終点BM</div><div class="val">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div><div class="lbl">測点/FS数</div><div class="val">${rows.length}/${n}</div></div></div>
 <h2>往路観測記録</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rows,sb,kM,'#185FA5')}</tbody></table>
@@ -4899,6 +4988,62 @@ function printSketch(){
   <button class="sl-btn-print" onclick="window.print()">🖨 印刷・PDF保存</button>
 </div>
 <div class="sl-toolbar-spacer"></div>
+<script>
+// 表はA4幅があるため、端末によってはページ全体が縮めて表示され、
+// 上の操作欄まで一緒に小さくなって押しづらくなる。
+// 操作欄だけは「いま見えている範囲」を基準に、原寸のまま置き直す。
+(function(){
+  var bar=document.querySelector('.sl-toolbar'), sp=document.querySelector('.sl-toolbar-spacer');
+  // 画面の表はそれぞれ横スクロールできる箱に入れる（印刷には影響しない）。
+  // このスクリプトは本文より前にあるので、読み込みが終わってから包む。
+  function wrapTables(){
+    try{
+      Array.prototype.forEach.call(document.querySelectorAll('body > table'),function(t){
+        var d=document.createElement('div'); d.className='sl-xscroll';
+        t.parentNode.insertBefore(d,t); d.appendChild(t);
+      });
+    }catch(e){}
+    if(typeof fit==='function')fit();
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrapTables);
+  else wrapTables();
+  var vv=window.visualViewport;
+  if(!bar||!vv)return;
+  bar.style.transformOrigin='0 0';
+  // いまページが何倍で表示されているかを求める。
+  // visualViewport.scale は端末によって最初の縮小を返さないことがあるので、
+  // 「画面の幅 ÷ 見えている範囲の幅」でも測り、小さいほう（＝より縮んでいる
+  // と判断できるほう）を採る。どちらも取れなければ等倍として何もしない。
+  function pageScale(){
+    var s1=vv.scale||1;
+    var s2=(window.screen&&window.screen.width&&vv.width)?(window.screen.width/vv.width):1;
+    var s=Math.min(s1,s2);
+    if(!isFinite(s)||s<=0)return 1;
+    return Math.max(0.2,Math.min(3,s));
+  }
+  function fit(){
+    var s=pageScale();
+    if(Math.abs(s-1)<0.02){                 // ほぼ等倍のときは何もしない
+      bar.style.width=''; bar.style.transform='';
+    }else{
+      // 画面上の大きさが等倍のときと同じになるよう、逆向きに拡大する
+      bar.style.width=(vv.width*s)+'px';
+      bar.style.transform='translate('+vv.offsetLeft+'px,'+vv.offsetTop+'px) scale('+(1/s)+')';
+    }
+    if(sp)sp.style.height=(bar.getBoundingClientRect().height||74)+'px';
+  }
+  // 指で動かしている間は毎フレーム1回だけ置き直す（追従のカクつきを抑える）
+  var tick=false;
+  function onVV(){
+    if(tick)return; tick=true;
+    requestAnimationFrame(function(){ tick=false; fit(); });
+  }
+  vv.addEventListener('resize',onVV);
+  vv.addEventListener('scroll',onVV);
+  window.addEventListener('orientationchange',function(){setTimeout(fit,300);});
+  fit();
+})();
+<\/script>
 <h1>現場スケッチ — ${esc(proj)}</h1>${ph}</body></html>`;
   const w=window.open('','_blank');if(!w){alert('ポップアップを許可してください');return;}
   w.document.write(html);w.document.close();w.focus();setTimeout(()=>w.print(),900);

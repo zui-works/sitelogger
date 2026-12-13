@@ -459,6 +459,64 @@ function defineTests(){
       ev("sk_selTx=-1");
     });
 
+    check('Ａ＋で変えた大きさが次に置く文字にも引き継がれる', () => {
+      ev("newSkPage()");
+      ev("sk_selTx=-1");
+      ev("setTxSize(26)");
+      ev("pages[curPage].texts=[{x:100,y:100,text:'A',color:'#111827',size:26}]");
+      ev("sk_selTx=0");
+      ev("stepTxSize(1.25)");
+      ev("stepTxSize(1.25)");
+      const n = ev("pages[curPage].texts[0].size");
+      eq(ev("sk_txSize"), n, '次に置く文字の大きさ');
+      // 置いてみて確かめる
+      ev("sk_selTx=-1");
+      ev("placeText(250,250)");
+      ev("sk_txInp.value='B'");
+      ev("commitTx(sk_txInp,250,250,sk_txSize,sk_color)");
+      const list = ev("pages[curPage].texts");
+      eq(list[list.length-1].size, n, '新しく置いた文字の大きさ');
+    });
+
+    check('小さい文字に触れただけでは既定の大きさを変えない', () => {
+      ev("newSkPage()");
+      ev("sk_selTx=-1");
+      ev("setTxSize(48)");
+      ev("pages[curPage].texts=[{x:100,y:100,text:'小',color:'#111827',size:18}]");
+      ev("sk_selTx=0");   // 小さい文字を選ぶ（動かす・消すだけのことが多い）
+      eq(ev("sk_txSize"), 48, '既定の大きさは据え置き');
+      ev("sk_selTx=-1");
+      ev("setTxSize(26)");
+    });
+
+    check('文字を選んでいるときの余白タップは解除だけ', () => {
+      ev("showTab('sk')");
+      ev("newSkPage()");
+      ev("setTool('text')");
+      ev("pages[curPage].texts=[{x:200,y:200,text:'軒天',color:'#111827',size:36}]");
+      ev("sk_selTx=-1");
+      ev("renderPins()");
+      const cv = W.document.getElementById('dr-cv');
+      const R = cv.getBoundingClientRect();
+      ok(R.width > 0 && R.height > 0, 'スケッチ面が表示されている：' + Math.round(R.width) + '×' + Math.round(R.height));
+      const Wc = ev("W"), Hc = ev("H");
+      const down = (cx, cy) => W.skStart(new W.MouseEvent('mousedown', {
+        bubbles:true, clientX:R.left+(cx/Wc)*R.width, clientY:R.top+(cy/Hc)*R.height }));
+      const up = () => W.skEnd(new W.MouseEvent('mouseup', {bubbles:true}));
+
+      down(200,200); up();
+      eq(ev("sk_selTx"), 0, '文字をタップすると選択される');
+
+      down(60,400); up();
+      eq(ev("sk_selTx"), -1, '余白タップで解除される');
+      eq(ev("sk_txInp===null"), true, 'このとき入力欄は出ない');
+
+      down(60,400); up();
+      eq(ev("sk_txInp!==null"), true, 'もう一度タップすると新規入力になる');
+      ev("if(sk_txInp){sk_txInp.remove();sk_txInp=null;sk_txEditIdx=-1;}");
+      ev("showTab('obs')");
+    });
+
     check('選んだ大きさが次回も覚えられている', () => {
       ev("sk_selTx=-1");
       ev("setTxSize(36)");
@@ -477,6 +535,17 @@ function defineTests(){
         const m = css.match(/min-height:(\d+)px/);
         ok(m && parseInt(m[1], 10) >= 44, (i ? 'スケッチ' : '成果表') + 'PDF：' + css);
       });
+    });
+
+    check('ページが縮小表示されても操作欄だけは原寸に戻す', async () => {
+      // A4幅の表に合わせてページ全体が縮むと、操作欄まで一緒に小さくなる。
+      // 「見えている範囲」を基準に逆向きへ拡大して、押せる大きさを保っている。
+      const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
+      const hits = src.match(/function pageScale\(\)/g) || [];
+      eq(hits.length, 2, '成果表PDFとスケッチPDFの2か所');
+      ok(src.indexOf('window.screen.width/vv.width') >= 0,
+         'visualViewport.scale を返さない端末でも縮小を測れる');
+      ok(src.indexOf("scale('+(1/s)+')") >= 0, '逆向きの拡大を当てている');
     });
   });
 
