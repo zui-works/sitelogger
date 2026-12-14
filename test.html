@@ -391,6 +391,76 @@ function defineTests(){
     });
   });
 
+  group('音声の互換モード', () => {
+    // iPhoneのSpeechRecognitionは、途中経過や複数候補を頼むと結果を返さなく
+    // なることがある。iPhoneでは既定で「互換モード」（端末まかせの一番単純な
+    // 録音）にして、手動でも切り替えられるようにしている。
+    const withCompat = async (on, fn) => {
+      const before = ev("localStorage.getItem('suijun_voice_compat')");
+      ev("localStorage.setItem('suijun_voice_compat','" + (on ? '1' : '0') + "')");
+      const realA = W.SpeechRecognition, realB = W.webkitSpeechRecognition;
+      const seen = [];
+      class MockSR{
+        constructor(){ this.maxAlternatives=1; this.interimResults=false; W.__mock=this; }
+        start(){ seen.push({interim:this.interimResults, alts:this.maxAlternatives}); }
+        stop(){ W.__stopped=true; }
+        abort(){ W.__aborted=true; }
+        _final(list){ const r=list.map(t=>({transcript:t})); r.isFinal=true; r.length=list.length;
+          this.onresult({resultIndex:0, results:[r]}); }
+      }
+      W.SpeechRecognition = MockSR; W.webkitSpeechRecognition = MockSR;
+      W.__stopped = false; W.__aborted = false;
+      try { await fn(seen); }
+      finally {
+        try{ ev("releaseVoice()"); }catch(e){}
+        W.SpeechRecognition = realA; W.webkitSpeechRecognition = realB;
+        if(before === null) ev("localStorage.removeItem('suijun_voice_compat')");
+        else ev("localStorage.setItem('suijun_voice_compat'," + JSON.stringify(before) + ")");
+      }
+    };
+
+    check('互換モードでは途中経過も複数候補も頼まない', async () => {
+      await withCompat(true, async seen => {
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')");
+        await sleep(20);
+        eq(seen.length, 1, '録音を始めた回数');
+        eq(seen[0].interim, false, '途中経過');
+        eq(seen[0].alts, 1, '候補の数');
+      });
+    });
+
+    check('互換モードでは打ち切り（abort）を使わない', async () => {
+      await withCompat(true, async () => {
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')"); await sleep(20);
+        W.__mock._final(['1.234']); await sleep(20);
+        eq(ev("rows[0].bs"), '1.234', '値が入る');
+        eq(W.__aborted, false, 'abortを呼んでいない');
+      });
+    });
+
+    check('通常モードでは途中経過と複数候補を使う', async () => {
+      await withCompat(false, async seen => {
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')");
+        await sleep(20);
+        eq(seen[0].interim, true, '途中経過');
+        ok(seen[0].alts > 1, '候補の数：' + seen[0].alts);
+      });
+    });
+
+    check('診断に必要なことが出そろっている', () => {
+      const t = ev("voiceDiagText()");
+      ['開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {
+        ok(t.indexOf(k) >= 0, '診断に「' + k + '」が出る');
+      });
+    });
+  });
+
   group('液晶OCRの応答', () => {
     check('JSONを読み取る', () => {
       const r = W.parseOcrResponse('{"reading":"1.055","distance":"12.53","note":""}');

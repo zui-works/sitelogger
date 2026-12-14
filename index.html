@@ -486,7 +486,33 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <div class="dsp-note">画面の色だけが変わります。PDFやCSVの出力は変わりません。</div>
     </div>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);" onclick="resetDisplay()">既定に戻す</button>
+    <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="showVoiceDiag()">🎤 音声入力の診断</button>
     <button class="upgrade-btn-primary" style="background:none;color:var(--color-text-secondary);border:none;font-size:13px;margin-top:4px;" onclick="closeDisplay()">閉じる</button>
+  </div>
+</div>
+
+<!-- 音声入力の診断 -->
+<!-- 音声は端末・OS・開き方で挙動が変わり、手元で再現できないことがある。
+     どこで止まっているかを利用者が見て、そのまま送れるようにしておく。 -->
+<div id="voicediag-modal" class="upgrade-modal-overlay" style="display:none;" onclick="if(event.target===this)closeVoiceDiag()">
+  <div class="upgrade-modal">
+    <div class="upgrade-modal-handle"></div>
+    <div class="upgrade-modal-header">
+      <div class="upgrade-modal-title">🎤 音声入力の診断</div>
+      <div class="upgrade-modal-sub">音声を試したあとに開くと、どこまで進んだかが残っています。</div>
+    </div>
+    <div style="padding:4px 20px 8px;">
+      <div id="vd-body" style="font-size:12px;line-height:1.7;color:var(--color-text-primary);white-space:pre-wrap;word-break:break-all;background:var(--color-background-secondary);border-radius:10px;padding:10px 12px;max-height:46vh;overflow:auto;font-family:var(--font-mono);"></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;background:var(--color-background-secondary);border-radius:var(--border-radius-md);cursor:pointer;">
+        <input type="checkbox" id="vd-compat" onchange="setVoiceCompat(this.checked)" style="width:20px;height:20px;flex:none;">
+        <span style="font-size:13px;line-height:1.5;">互換モードで録音する<br>
+          <span style="font-size:11px;color:var(--color-text-secondary);">途中経過や複数候補を使わず、端末まかせの一番単純な方法で録音します。iPhoneでうまく動かないときに試してください。</span>
+        </span>
+      </label>
+    </div>
+    <button class="upgrade-btn-primary" onclick="copyVoiceDiag()">📋 この内容をコピー</button>
+    <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="clearVoiceDiag()">記録を消す</button>
+    <button class="upgrade-btn-primary" style="background:none;color:var(--color-text-secondary);border:none;font-size:13px;margin-top:4px;" onclick="closeVoiceDiag()">閉じる</button>
   </div>
 </div>
 
@@ -2818,9 +2844,80 @@ function captureForCell(rid,field){
 // 動作なので、言い終わる前に完了ボタンを押した場合でも入力は活きる。
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 const KB_VOICE_LABEL='🎤 音声';
+// ホーム画面に追加したアプリとして開いているか（iPhoneではここで挙動が変わる）
+function isStandalone(){
+  try{ return window.navigator.standalone===true ||
+    (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches); }catch(e){ return false; }
+}
+function isIOS(){
+  try{
+    const ua=navigator.userAgent||'';
+    return /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  }catch(e){ return false; }
+}
+// 互換モード：途中経過も複数候補も使わず、端末まかせの一番単純な録音にする。
+// iPhoneのSpeechRecognitionは途中経過を頼むと結果を返さなくなることが報告されて
+// いるため、iPhoneでは既定でこちらを使う。手動でも切り替えられる。
+function voiceCompat(){
+  try{
+    const v=localStorage.getItem('suijun_voice_compat');
+    if(v==='1')return true;
+    if(v==='0')return false;
+  }catch(e){}
+  return isIOS();
+}
+function setVoiceCompat(on){
+  try{ localStorage.setItem('suijun_voice_compat',on?'1':'0'); }catch(e){}
+  vlog('互換モード'+(on?'オン':'オフ'));
+  renderVoiceDiag();
+}
 // 音声の経過を控えておく。URLの末尾に #debug を付けると画面下に出る。
 // 「2回目が入らない」のような、実機でしか起きない症状の切り分け用。
 window.voiceLog=[];
+function voiceDiagText(){
+  const L=[];
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  L.push('開き方: '+(isStandalone()?'ホーム画面のアイコン':'ブラウザのタブ'));
+  L.push('端末: '+(isIOS()?'iPhone/iPad':'その他'));
+  L.push('音声認識: '+(SR?'使える':'この端末では使えません'));
+  L.push('録音方式: '+(voiceCompat()?'互換モード':'通常'));
+  L.push('いまの状態: '+(voiceRec?'録音オブジェクトが残っている':'待機')+' / voiceBusy='+voiceBusy);
+  L.push('UA: '+(navigator.userAgent||''));
+  L.push('');
+  L.push('--- 直近の記録 ---');
+  const lg=(window.voiceLog||[]);
+  L.push(lg.length?lg.slice(-25).join('\n'):'(まだ記録がありません。音声を一度試してから開いてください)');
+  return L.join('\n');
+}
+function renderVoiceDiag(){
+  const el=document.getElementById('vd-body');
+  if(el)el.textContent=voiceDiagText();
+  const cb=document.getElementById('vd-compat');
+  if(cb)cb.checked=voiceCompat();
+}
+function showVoiceDiag(){
+  renderVoiceDiag();
+  document.getElementById('voicediag-modal').style.display='flex';
+}
+function closeVoiceDiag(){document.getElementById('voicediag-modal').style.display='none';}
+function clearVoiceDiag(){window.voiceLog=[];renderVoiceDiag();}
+async function copyVoiceDiag(){
+  const t=voiceDiagText();
+  try{
+    await navigator.clipboard.writeText(t);
+    alert('コピーしました。メールやメッセージに貼り付けて送ってください。');
+  }catch(e){
+    // クリップボードが使えない環境向けに、選択してコピーできる形で出す
+    const el=document.getElementById('vd-body');
+    if(el){
+      const r=document.createRange();r.selectNodeContents(el);
+      const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);
+      alert('自動コピーができませんでした。選択状態にしたので、長押しして「コピー」を選んでください。');
+    }
+  }
+}
+
 function vlog(msg){
   try{
     const t=new Date();
@@ -2840,7 +2937,11 @@ function releaseVoice(){
   if(voiceWatchdog){clearTimeout(voiceWatchdog);voiceWatchdog=null;}
   if(old){
     try{old.onresult=null;old.onerror=null;old.onend=null;old.onstart=null;old.onspeechend=null;}catch(e){}
-    try{old.abort();}catch(e){ try{ old.stop(); }catch(e2){} }
+    // iPhoneでは abort() を呼ぶと端末側の音声の仕組みが解放されず、
+    // 次の録音が始まっても結果が返ってこなくなることがある。
+    // 互換モードでは stop() だけにして、端末に自然に終わらせる。
+    if(voiceCompat()){ try{ old.stop(); }catch(e){} }
+    else{ try{ old.abort(); }catch(e){ try{ old.stop(); }catch(e2){} } }
   }
 }
 // 録音の見た目を平常に戻す（どの録音の後始末かに関係なく使える）
@@ -2920,14 +3021,20 @@ function runVoice(onText,retry){
     }
   };
 
+  const compat=voiceCompat();
   rec.lang='ja-JP';rec.continuous=false;
-  // 途中経過も受け取る。端末まかせだと「言い終わり」の判定に1.5〜2秒かかり、
-  // 入力されるまで待たされる。途中経過が止まったら自分で締めて早く確定させる。
-  rec.interimResults=true;
-  // 候補を複数もらう。数値は1位の候補が日本語の文章になって落ちることがあり
-  // （「1.234」が「いち点にさんよん」など）、2位以降に正しい数字が入っている
-  // ことが多い。受け取る側で「数値として読める最初の候補」を選ぶ。
-  try{ rec.maxAlternatives=5; }catch(e){}
+  // 通常は途中経過も受け取る。端末まかせだと「言い終わり」の判定に1.5〜2秒かかり、
+  // 入力されるまで待たされるため、途中経過が止まったら自分で締めて早く確定させる。
+  // ただしiPhoneでは、途中経過や複数候補を頼むと結果そのものが返ってこなくなる
+  // ことがある。互換モードでは何も指定せず、端末まかせの一番単純な形にする。
+  rec.interimResults=compat?false:true;
+  if(!compat){
+    // 候補を複数もらう。数値は1位の候補が日本語の文章になって落ちることがあり
+    // （「1.234」が「いち点にさんよん」など）、2位以降に正しい数字が入っている
+    // ことが多い。受け取る側で「数値として読める最初の候補」を選ぶ。
+    try{ rec.maxAlternatives=5; }catch(e){}
+  }
+  vlog('設定 '+(compat?'互換':'通常')+(isStandalone()?' / ホーム画面':' / ブラウザ'));
 
   let lastInterim='';
   let silenceT=null;
@@ -2955,11 +3062,14 @@ function runVoice(onText,retry){
       deliver(finals);
       // 結果は受け取ったので、端末の onend を待たずにここで終わらせる。
       // onend が来ない端末があり、待っていると次の録音を始められない。
+      // （互換モードでは releaseVoice 側が abort を使わないので、
+      //   端末の音声の仕組みは stop() で自然に解放される）
       rst();
       return;
     }
     // 途中経過が0.8秒更新されなければ、言い終わったとみなして締める
     clearSilence();
+    if(compat)return;   // 互換モードでは端末の判断に任せる
     silenceT=setTimeout(()=>{ silenceT=null; vlog('無音0.8秒 → 締める'); try{ rec.stop(); }catch(err){} },800);
   };
   rec.onerror=e=>{
@@ -2975,7 +3085,14 @@ function runVoice(onText,retry){
     vlog('終了通知'+(voiceGotResult?'（結果あり）':'（結果なし）'));
     // 端末によっては確定結果が届かないまま終わる。途中経過が残っていれば使う。
     if(!voiceGotResult&&lastInterim)deliver([lastInterim]);
-    rst();
+    const heard=voiceGotResult;
+    rst(!heard);   // 聞き取れなかったときはバーを閉じずに残す
+    if(!heard&&lbl&&activeKb===kbAtStart){
+      // 無言で終わると「押しても反応しない」ようにしか見えない。
+      // 何が起きたかを その場に短く出す。
+      lbl.textContent='🎤 聞き取れませんでした（もう一度）';
+      setTimeout(()=>{ if(lbl&&lbl.textContent.indexOf('聞き取れません')>=0)lbl.textContent=origLbl; },2500);
+    }
   };
 
   voiceRec=rec;voiceBusy=true;
@@ -3002,7 +3119,14 @@ function runVoice(onText,retry){
 
   // onend が来ないまま終わる端末・状況があるため、一定時間で必ず後片付けする。
   // これが無いと voiceBusy が立ちっぱなしになり、音声入力が固まったままになる。
-  voiceWatchdog=setTimeout(()=>{ try{rec.abort();}catch(e){} rst(); },20000);
+  // 結果も終了通知も来ないまま固まる端末があるので、一定時間で必ず後片付けする。
+  // 20秒は現場では長すぎる（押しても反応しないように見える時間が続く）ので短くした。
+  voiceWatchdog=setTimeout(()=>{
+    vlog('10秒たっても応答なし → 打ち切り');
+    try{ compat?rec.stop():rec.abort(); }catch(e){}
+    rst(true);
+    if(lbl&&activeKb===kbAtStart)lbl.textContent='🎤 応答がありません（もう一度）';
+  },10000);
 }
 
 // 測点名の読み上げを表記に整える（No. / BM / KP / IP など）
