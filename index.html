@@ -492,6 +492,33 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
   </div>
 </div>
 
+<!-- キーボードの音声入力（iPhone標準） -->
+<!-- iPhoneのブラウザの音声認識は、1回成功するとそのページを開いている間は
+     二度と動かない（実機の記録で確定）。アプリ側では回避できないため、
+     iPhoneでは端末のキーボードに付いている音声入力を使う。
+     数字キーパッドには🎤が無いので、ここだけは通常のキーボード（type=text）を出す。 -->
+<div id="dictate-modal" class="upgrade-modal-overlay" style="display:none;" onclick="if(event.target===this)closeDictate()">
+  <div class="upgrade-modal">
+    <div class="upgrade-modal-handle"></div>
+    <div class="upgrade-modal-header">
+      <div class="upgrade-modal-title">🎤 音声で入力</div>
+      <div class="upgrade-modal-sub" id="dict-target"></div>
+    </div>
+    <div style="padding:4px 20px 0;">
+      <input type="text" id="dict-inp" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+        placeholder="ここに読み上げた言葉が入ります"
+        style="width:100%;font-size:22px;padding:12px 14px;border:1px solid var(--color-border-secondary);border-radius:10px;background:var(--color-background-secondary);color:var(--color-text-primary);font-variant-numeric:tabular-nums;"
+        onkeydown="if(event.key==='Enter')confirmDictate()">
+      <div style="font-size:12px;color:var(--color-text-secondary);line-height:1.7;margin-top:10px;">
+        キーボードの下の段にある <b>🎤</b> を押して読み上げ、終わったら「入力する」を押してください。<br>
+        「マイナス1.234」「1点234」のような言い方でも入ります。
+      </div>
+    </div>
+    <button class="upgrade-btn-primary" onclick="confirmDictate()">入力する</button>
+    <button class="upgrade-btn-primary" style="background:none;color:var(--color-text-secondary);border:none;font-size:13px;margin-top:4px;" onclick="closeDictate()">やめる</button>
+  </div>
+</div>
+
 <!-- 音声入力の診断 -->
 <!-- 音声は端末・OS・開き方で挙動が変わり、手元で再現できないことがある。
      どこで止まっているかを利用者が見て、そのまま送れるようにしておく。 -->
@@ -506,11 +533,12 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <div id="vd-body" style="font-size:12px;line-height:1.7;color:var(--color-text-primary);white-space:pre-wrap;word-break:break-all;background:var(--color-background-secondary);border-radius:10px;padding:10px 12px;max-height:46vh;overflow:auto;font-family:var(--font-mono);"></div>
       <div class="dsp-label" style="margin-top:14px;">録音方式</div>
       <div class="dsp-row" id="vd-mode">
+        <button type="button" onclick="setVoiceMode('keyboard')">キーボード</button>
         <button type="button" onclick="setVoiceMode('normal')">通常</button>
         <button type="button" onclick="setVoiceMode('compatA')">互換A</button>
         <button type="button" onclick="setVoiceMode('compatB')">互換B</button>
       </div>
-      <div class="dsp-note">通常＝速いが端末を選びます（Android向け）。互換A＝単純な録音を毎回つくり直す。互換B＝単純な録音をひとつ使い回す（iPhone向け）。<b>応答が無かったときは、次回から自動でもう一方に切り替えます。</b></div>
+      <div class="dsp-note"><b>キーボード</b>＝入力欄を開いて、端末のキーボードに付いている🎤で読み上げます（iPhone向け・確実）。<b>通常</b>＝ブラウザの音声認識。速いですが端末を選びます（Android向け）。<b>互換A・互換B</b>＝ブラウザの音声認識の別のやり方です。通常・互換で応答が無かったときは、次回から自動で別のものに切り替えます。</div>
     </div>
     <button class="upgrade-btn-primary" onclick="copyVoiceDiag()">📋 この内容をコピー</button>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="clearVoiceDiag()">記録を消す</button>
@@ -2848,7 +2876,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-14b';
+const APP_BUILD='2026-12-14c';
 const KB_VOICE_LABEL='🎤 音声';
 // ホーム画面に追加したアプリとして開いているか（iPhoneではここで挙動が変わる）
 function isStandalone(){
@@ -2869,8 +2897,8 @@ function isIOS(){
 // iPhoneでは、1回成功したあと新しく作り直すと、次から
 // 「開始はするが何も返ってこない」状態になることが実機の記録で分かった。
 // 作り直しをやめる compatB を既定にする。
-const VOICE_MODES=['normal','compatA','compatB'];
-const VOICE_MODE_NAMES={normal:'通常',compatA:'互換A（毎回つくり直す）',compatB:'互換B（ひとつを使い回す）'};
+const VOICE_MODES=['keyboard','normal','compatA','compatB'];
+const VOICE_MODE_NAMES={keyboard:'キーボード（端末の音声入力）',normal:'通常',compatA:'互換A（毎回つくり直す）',compatB:'互換B（ひとつを使い回す）'};
 function voiceMode(){
   try{
     const v=localStorage.getItem('suijun_voice_mode');
@@ -2880,7 +2908,9 @@ function voiceMode(){
     if(old==='1')return 'compatB';
     if(old==='0')return 'normal';
   }catch(e){}
-  return isIOS()?'compatB':'normal';
+  // iPhoneはブラウザの音声認識が1回しか使えないため、端末のキーボードに
+  // 付いている音声入力を既定にする。
+  return isIOS()?'keyboard':'normal';
 }
 function setVoiceMode(m,quiet){
   if(VOICE_MODES.indexOf(m)<0)return;
@@ -2889,8 +2919,10 @@ function setVoiceMode(m,quiet){
   if(!quiet)vlog('録音方式を「'+VOICE_MODE_NAMES[m]+'」に変更');
   renderVoiceDiag();
 }
-function voiceCompat(){ return voiceMode()!=='normal'; }
+function voiceCompat(){ const m=voiceMode(); return m==='compatA'||m==='compatB'; }
 // 応答が無かったときに、次回はもう一方の方式を試す
+// ブラウザの音声認識が無反応だったときだけ、別の方式を試す。
+// キーボード方式は端末まかせなので、ここでは切り替えない。
 function fallbackVoiceMode(){
   const m=voiceMode();
   const next=(m==='compatB')?'compatA':(m==='compatA'?'normal':'compatB');
@@ -3001,7 +3033,41 @@ function stopVoice(hard){
   catch(e){ try{ voiceRec.abort(); }catch(e2){} }
 }
 
+// キーボードの音声入力（iPhone標準）
+let dictateCB=null;
+function openDictate(onText){
+  dictateCB=onText;
+  const lbl=document.getElementById('kb-label');
+  const tg=document.getElementById('dict-target');
+  if(tg)tg.textContent=(lbl&&lbl.textContent)?lbl.textContent+' に入力します':'';
+  const inp=document.getElementById('dict-inp');
+  if(inp)inp.value='';
+  document.getElementById('dictate-modal').style.display='flex';
+  vlog('キーボードの音声入力を開いた');
+  // すぐ focus するとキーボードが出ないことがあるので一拍おく
+  setTimeout(()=>{ try{ inp.focus(); }catch(e){} },80);
+}
+function closeDictate(){
+  const m=document.getElementById('dictate-modal');
+  if(m)m.style.display='none';
+  const inp=document.getElementById('dict-inp');
+  if(inp)inp.blur();
+  dictateCB=null;
+}
+function confirmDictate(){
+  const inp=document.getElementById('dict-inp');
+  const t=(inp&&inp.value||'').trim();
+  const cb=dictateCB;
+  closeDictate();
+  if(!t||!cb)return;
+  vlog('キーボードから '+JSON.stringify(t));
+  try{ cb([t]); }catch(e){}
+}
+
 function runVoice(onText,retry){
+  // iPhoneのブラウザの音声認識は1回しか使えないため、キーボード方式では
+  // SpeechRecognition を一切使わず、端末の音声入力に任せる。
+  if(voiceMode()==='keyboard'){ openDictate(onText); return; }
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR){alert('音声入力非対応です。\nAndroidはChrome、iPhoneはSafariをお使いください。');return;}
 

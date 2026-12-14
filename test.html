@@ -494,6 +494,84 @@ function defineTests(){
       else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(before) + ")");
     });
 
+    check('キーボード方式では音声認識を一切使わない', async () => {
+      // iPhoneのブラウザの音声認識は1回成功すると二度と動かない。
+      // キーボード方式は端末の音声入力に任せるので、何回でも使える。
+      const before = ev("localStorage.getItem('suijun_voice_mode')");
+      const realA = W.SpeechRecognition, realB = W.webkitSpeechRecognition;
+      let made = 0;
+      class MockSR{ constructor(){ made++; } start(){} stop(){} abort(){} }
+      W.SpeechRecognition = MockSR; W.webkitSpeechRecognition = MockSR;
+      ev("setVoiceMode('keyboard', true)");
+      try{
+        ev("openRoute(routes[0].id)");
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        const say = async (field, spoken) => {
+          ev("startVoice(1," + JSON.stringify(field) + ")");
+          await sleep(30);
+          const m = W.document.getElementById('dictate-modal');
+          ok(W.getComputedStyle(m).display !== 'none', '入力欄が開く（' + field + '）');
+          const inp = W.document.getElementById('dict-inp');
+          eq(inp.type, 'text', '通常のキーボードが出る種類');
+          inp.value = spoken;
+          ev("confirmDictate()");
+          await sleep(30);
+        };
+        await say('bs', '1.526');
+        await say('fs', 'マイナス0.458');
+        await say('is_', '2点756');
+        eq(ev("rows[0].bs"),  '1.526',  '1回目');
+        eq(ev("rows[0].fs"),  '-0.458', '2回目（マイナス）');
+        eq(ev("rows[0].is_"), '2.756',  '3回目（「点」の言い方）');
+        eq(made, 0, 'ブラウザの音声認識を作った回数');
+      } finally {
+        W.SpeechRecognition = realA; W.webkitSpeechRecognition = realB;
+        ev("closeDictate()");
+        if(before === null) ev("localStorage.removeItem('suijun_voice_mode')");
+        else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(before) + ")");
+      }
+    });
+
+    check('キーボード方式では測点名も入れられる', async () => {
+      const before = ev("localStorage.getItem('suijun_voice_mode')");
+      ev("setVoiceMode('keyboard', true)");
+      try{
+        ev("rows=[{id:1,point:'',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoicePoint(1)");
+        await sleep(30);
+        W.document.getElementById('dict-inp').value = 'ビーエム2';
+        ev("confirmDictate()");
+        await sleep(30);
+        eq(ev("rows[0].point"), 'BM2', '読み上げた測点名');
+      } finally {
+        ev("closeDictate()");
+        if(before === null) ev("localStorage.removeItem('suijun_voice_mode')");
+        else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(before) + ")");
+      }
+    });
+
+    check('空のまま「入力する」を押しても何も起きない', async () => {
+      const before = ev("localStorage.getItem('suijun_voice_mode')");
+      ev("setVoiceMode('keyboard', true)");
+      try{
+        ev("rows=[{id:1,point:'BM1',bs:'9.999',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')");
+        await sleep(30);
+        W.document.getElementById('dict-inp').value = '   ';
+        ev("confirmDictate()");
+        await sleep(30);
+        eq(ev("rows[0].bs"), '9.999', '元の値のまま');
+        eq(W.getComputedStyle(W.document.getElementById('dictate-modal')).display, 'none', '欄は閉じる');
+      } finally {
+        ev("closeDictate()");
+        if(before === null) ev("localStorage.removeItem('suijun_voice_mode')");
+        else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(before) + ")");
+      }
+    });
+
     check('診断に必要なことが出そろっている', () => {
       const t = ev("voiceDiagText()");
       ['アプリの版', '開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {
