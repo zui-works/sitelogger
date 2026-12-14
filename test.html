@@ -572,6 +572,25 @@ function defineTests(){
       }
     });
 
+    check('自動で切り替わった値が、あとからの既定を邪魔しない', () => {
+      // 自動切り替えが残した値が既定より優先され、iPhoneにキーボード方式が
+      // 当たらない不具合があった。自分で選んだときだけ保存値を優先する。
+      const beforeM = ev("localStorage.getItem('suijun_voice_mode')");
+      const beforeS = ev("localStorage.getItem('suijun_voice_mode_src')");
+      try{
+        ev("setVoiceMode('compatA', true)");          // 自動で切り替わった想定
+        eq(ev("voiceModeStored().src"), 'auto', '自動として記録される');
+        ev("pickVoiceMode('compatB')");               // 利用者が自分で選んだ
+        eq(ev("voiceModeStored().src"), 'user', '利用者として記録される');
+        eq(ev("voiceMode()"), 'compatB', '自分で選んだ方式が使われる');
+      } finally {
+        if(beforeM === null) ev("localStorage.removeItem('suijun_voice_mode')");
+        else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(beforeM) + ")");
+        if(beforeS === null) ev("localStorage.removeItem('suijun_voice_mode_src')");
+        else ev("localStorage.setItem('suijun_voice_mode_src'," + JSON.stringify(beforeS) + ")");
+      }
+    });
+
     check('診断に必要なことが出そろっている', () => {
       const t = ev("voiceDiagText()");
       ['アプリの版', '開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {

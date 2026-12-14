@@ -533,10 +533,10 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <div id="vd-body" style="font-size:12px;line-height:1.7;color:var(--color-text-primary);white-space:pre-wrap;word-break:break-all;background:var(--color-background-secondary);border-radius:10px;padding:10px 12px;max-height:46vh;overflow:auto;font-family:var(--font-mono);"></div>
       <div class="dsp-label" style="margin-top:14px;">録音方式</div>
       <div class="dsp-row" id="vd-mode">
-        <button type="button" onclick="setVoiceMode('keyboard')">キーボード</button>
-        <button type="button" onclick="setVoiceMode('normal')">通常</button>
-        <button type="button" onclick="setVoiceMode('compatA')">互換A</button>
-        <button type="button" onclick="setVoiceMode('compatB')">互換B</button>
+        <button type="button" onclick="pickVoiceMode('keyboard')">キーボード</button>
+        <button type="button" onclick="pickVoiceMode('normal')">通常</button>
+        <button type="button" onclick="pickVoiceMode('compatA')">互換A</button>
+        <button type="button" onclick="pickVoiceMode('compatB')">互換B</button>
       </div>
       <div class="dsp-note"><b>キーボード</b>＝入力欄を開いて、端末のキーボードに付いている🎤で読み上げます（iPhone向け・確実）。<b>通常</b>＝ブラウザの音声認識。速いですが端末を選びます（Android向け）。<b>互換A・互換B</b>＝ブラウザの音声認識の別のやり方です。通常・互換で応答が無かったときは、次回から自動で別のものに切り替えます。</div>
     </div>
@@ -2876,7 +2876,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-14c';
+const APP_BUILD='2026-12-14d';
 const KB_VOICE_LABEL='🎤 音声';
 // ホーム画面に追加したアプリとして開いているか（iPhoneではここで挙動が変わる）
 function isStandalone(){
@@ -2899,33 +2899,52 @@ function isIOS(){
 // 作り直しをやめる compatB を既定にする。
 const VOICE_MODES=['keyboard','normal','compatA','compatB'];
 const VOICE_MODE_NAMES={keyboard:'キーボード（端末の音声入力）',normal:'通常',compatA:'互換A（毎回つくり直す）',compatB:'互換B（ひとつを使い回す）'};
-function voiceMode(){
+// 保存されている方式を、誰が決めたのかと一緒に読む。
+// 自動切り替えが残した値が、あとから変えた既定より優先されてしまい、
+// iPhoneにキーボード方式が当たらない不具合があった（実機の記録で判明）。
+// 利用者が自分で選んだときだけ、保存値を既定より優先する。
+function voiceModeStored(){
   try{
     const v=localStorage.getItem('suijun_voice_mode');
-    if(VOICE_MODES.indexOf(v)>=0)return v;
-    // 以前の設定からの引き継ぎ
+    const src=localStorage.getItem('suijun_voice_mode_src');
+    if(VOICE_MODES.indexOf(v)>=0)return {mode:v,src:src==='user'?'user':'auto'};
     const old=localStorage.getItem('suijun_voice_compat');
-    if(old==='1')return 'compatB';
-    if(old==='0')return 'normal';
+    if(old==='1')return {mode:'compatB',src:'auto'};
+    if(old==='0')return {mode:'normal',src:'auto'};
   }catch(e){}
-  // iPhoneはブラウザの音声認識が1回しか使えないため、端末のキーボードに
-  // 付いている音声入力を既定にする。
-  return isIOS()?'keyboard':'normal';
+  return null;
 }
-function setVoiceMode(m,quiet){
+function voiceMode(){
+  const st=voiceModeStored();
+  if(st&&st.src==='user')return st.mode;
+  // iPhoneはブラウザの音声認識が1回しか使えないため、端末のキーボードに
+  // 付いている音声入力を既定にする。自動で選ばれた値では上書きさせない。
+  if(isIOS())return 'keyboard';
+  return st?st.mode:'normal';
+}
+// byUser=true のときだけ「利用者が自分で選んだ」として覚える
+function setVoiceMode(m,quiet,byUser){
   if(VOICE_MODES.indexOf(m)<0)return;
-  try{ localStorage.setItem('suijun_voice_mode',m); }catch(e){}
+  try{
+    localStorage.setItem('suijun_voice_mode',m);
+    localStorage.setItem('suijun_voice_mode_src',byUser?'user':'auto');
+  }catch(e){}
   voiceSingleton=null;   // 方式を変えたら持ち越さない
   if(!quiet)vlog('録音方式を「'+VOICE_MODE_NAMES[m]+'」に変更');
   renderVoiceDiag();
 }
+function pickVoiceMode(m){ setVoiceMode(m,false,true); }
 function voiceCompat(){ const m=voiceMode(); return m==='compatA'||m==='compatB'; }
 // 応答が無かったときに、次回はもう一方の方式を試す
 // ブラウザの音声認識が無反応だったときだけ、別の方式を試す。
 // キーボード方式は端末まかせなので、ここでは切り替えない。
 function fallbackVoiceMode(){
   const m=voiceMode();
-  const next=(m==='compatB')?'compatA':(m==='compatA'?'normal':'compatB');
+  // iPhoneはブラウザの音声認識がどの方式でも1回しか使えない。
+  // 別の方式を順に試させても意味がないので、確実なキーボード方式に寄せる。
+  const next=isIOS()?'keyboard'
+    :((m==='compatB')?'compatA':(m==='compatA'?'normal':'compatB'));
+  if(next===m)return m;
   setVoiceMode(next,true);
   vlog('応答が無かったため、次回は「'+VOICE_MODE_NAMES[next]+'」で試します');
   return next;
