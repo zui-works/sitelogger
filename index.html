@@ -4171,9 +4171,20 @@ function placeText(x,y,editIdx){
   const size=cur?cur.size:sk_txSize;
   const color=cur?cur.color:sk_color;
   const cw=document.getElementById('cw'),r=cw.getBoundingClientRect();
-  const inp=document.createElement('input');inp.type='text';inp.placeholder='テキスト入力...';
+  // 入力欄の見た目を、確定後の文字とそろえる。
+  // キャンバスは 1000×750 の絵をCSS上は正方形に引き伸ばして出しているので、
+  // 横と縦で伸び方が違う（renderPins の scale(sx,sy) と同じ）。
+  // 以前は「大きさ×0.75」という画面の寸法と無関係な値で入力欄を出していたため、
+  // 入力中は大きく見えて、確定した瞬間に縮んで見えていた。
+  const sx=r.width/W, sy=r.width/H;
+  const fs=Math.max(10,size*sy);                 // 画面上での文字の高さ
+  const inp=document.createElement('input');inp.type='text';inp.placeholder='文字を入力...';
   if(cur)inp.value=cur.text;
-  inp.style.cssText=`position:absolute;left:${(x/W)*r.width}px;top:${(y/H)*r.height-13}px;font-size:${Math.max(12,size*0.75)}px;color:${color};background:rgba(255,255,255,0.85);border:none;border-bottom:1px dashed ${color};outline:none;min-width:80px;font-family:sans-serif;z-index:7;pointer-events:auto;`;
+  inp.style.cssText=`position:absolute;left:${x*sx}px;top:${y*sy-fs*0.92}px;`
+    +`font-size:${fs}px;line-height:1.15;height:${Math.round(fs*1.25)}px;padding:0 1px;`
+    +`transform:scaleX(${(sx/sy).toFixed(4)});transform-origin:0 50%;`
+    +`color:${color};background:rgba(255,255,255,0.85);border:none;border-bottom:1px dashed ${color};`
+    +`outline:none;min-width:${Math.round(90/(sx/sy))}px;font-family:sans-serif;z-index:7;pointer-events:auto;`;
   document.getElementById('cv-ui').appendChild(inp);inp.focus();
   if(cur)inp.select();
   sk_txInp=inp;
@@ -4870,12 +4881,12 @@ function printReport(){
   const korsaOK=alMM!==null?Math.abs(korsa*1000)<=alMM:null;
   const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>成果表 ${esc(proj)}</title>
 <style>@page{size:A4;margin:15mm 18mm 20mm;}
-.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:10px;padding:12px 14px;padding-top:calc(12px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
-.sl-toolbar button{border:none;border-radius:10px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:15px;font-weight:600;cursor:pointer;padding:13px 20px;min-height:48px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
+.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;padding-top:calc(6px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
+.sl-toolbar button{border:none;border-radius:8px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;padding:0 14px;min-height:36px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
 .sl-btn-back{background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.4)!important;}
 .sl-btn-print{background:#fff;color:#185FA5;}
-.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sl-toolbar-spacer{height:calc(74px + env(safe-area-inset-top));}
+.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sl-toolbar-spacer{height:calc(50px + env(safe-area-inset-top));}
 @media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
 *{box-sizing:border-box;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:10pt;color:#111;margin:0;}
 /* 画面で見るときは、A4幅の表に合わせてページ全体が縮むのを避ける。
@@ -4943,7 +4954,7 @@ table{border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:9pt;}th{ba
       bar.style.width=(vv.width*s)+'px';
       bar.style.transform='translate('+vv.offsetLeft+'px,'+vv.offsetTop+'px) scale('+(1/s)+')';
     }
-    if(sp)sp.style.height=(bar.getBoundingClientRect().height||74)+'px';
+    if(sp)sp.style.height=(bar.getBoundingClientRect().height||50)+'px';
   }
   // 指で動かしている間は毎フレーム1回だけ置き直す（追従のカクつきを抑える）
   var tick=false;
@@ -4975,12 +4986,12 @@ function printSketch(){
   const imgs=pages.map(p=>{const c=document.createElement('canvas');c.width=W;c.height=H;const cx=c.getContext('2d');cx.drawImage(p.bg,0,0);cx.drawImage(p.dr,0,0);drawSkTexts(cx,p.texts,1);p.pins.forEach(pin=>{cx.save();cx.fillStyle='#E24B4A';cx.beginPath();cx.arc(pin.x,pin.y,11,0,Math.PI*2);cx.fill();cx.fillStyle='#fff';cx.font='bold 13px sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText('+',pin.x,pin.y);const tw=pin.name.length*8.5+16;cx.fillStyle='rgba(226,75,74,0.9)';cx.fillRect(pin.x+13,pin.y-13,tw,17);cx.fillStyle='#fff';cx.font='12px sans-serif';cx.textAlign='left';cx.fillText(pin.name,pin.x+18,pin.y-1);cx.restore();});return c.toDataURL('image/png');});
   const ph=imgs.map((s,i)=>`<div ${i>0?'style="page-break-before:always;"':''}><p style="font-size:9pt;color:#666;margin-bottom:5pt;">${esc(proj)} — スケッチ ${i+1}/${imgs.length}</p><img src="${s}" style="width:100%;max-height:235mm;object-fit:contain;display:block;"></div>`).join('');
   const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>スケッチ</title><style>@page{size:A4;margin:15mm;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;margin:0;}h1{font-size:13pt;text-align:center;margin-bottom:8pt;border-bottom:1pt solid #333;padding-bottom:4pt;}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}
-.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:10px;padding:12px 14px;padding-top:calc(12px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
-.sl-toolbar button{border:none;border-radius:10px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:15px;font-weight:600;cursor:pointer;padding:13px 20px;min-height:48px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
+.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;padding-top:calc(6px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
+.sl-toolbar button{border:none;border-radius:8px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;padding:0 14px;min-height:36px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
 .sl-btn-back{background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.4)!important;}
 .sl-btn-print{background:#fff;color:#185FA5;}
-.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sl-toolbar-spacer{height:calc(74px + env(safe-area-inset-top));}
+.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.sl-toolbar-spacer{height:calc(50px + env(safe-area-inset-top));}
 @media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
 </style></head><body><div class="sl-toolbar">
   <button class="sl-btn-back" onclick="window.close()">← 戻る</button>
@@ -5030,7 +5041,7 @@ function printSketch(){
       bar.style.width=(vv.width*s)+'px';
       bar.style.transform='translate('+vv.offsetLeft+'px,'+vv.offsetTop+'px) scale('+(1/s)+')';
     }
-    if(sp)sp.style.height=(bar.getBoundingClientRect().height||74)+'px';
+    if(sp)sp.style.height=(bar.getBoundingClientRect().height||50)+'px';
   }
   // 指で動かしている間は毎フレーム1回だけ置き直す（追従のカクつきを抑える）
   var tick=false;

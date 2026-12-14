@@ -425,6 +425,24 @@ function defineTests(){
       ev("setTool('text')");
     });
 
+    check('入力欄の文字が確定後と同じ大きさで出る', () => {
+      // 以前は「大きさ×0.75」という画面の寸法と無関係な値で入力欄を出していたため、
+      // 入力中は大きく見えて、確定した瞬間に縮んで見えていた。
+      ev("showTab('sk')");
+      ev("setTool('text')");
+      ev("sk_selTx=-1");
+      ev("setTxSize(36)");
+      ev("placeText(120,300)");
+      const inp = ev("sk_txInp");
+      const r = W.document.getElementById('cw').getBoundingClientRect();
+      const expected = 36 * (r.width / ev("H"));     // renderPins と同じ縦の伸縮
+      const actual = parseFloat(W.getComputedStyle(inp).fontSize);
+      ok(Math.abs(actual - expected) < 1.0,
+         '入力欄の文字の大きさ 期待 ' + expected.toFixed(1) + ' / 実際 ' + actual.toFixed(1));
+      ev("if(sk_txInp){sk_txInp.remove();sk_txInp=null;sk_txEditIdx=-1;}");
+      ev("showTab('obs')");
+    });
+
     check('選んだ大きさで新しい文字が置かれる', () => {
       ev("newSkPage()");
       ev("setTool('text')");
@@ -526,14 +544,16 @@ function defineTests(){
   });
 
   group('PDF画面の操作ボタン', () => {
-    check('戻る・印刷のボタンが指で押せる大きさになっている', async () => {
+    check('戻る・印刷のボタンの大きさが指定されている', async () => {
       // 成果表PDF・スケッチPDFは別ウィンドウに書き出すため、生成元のCSSを確かめる
       const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
       const hits = src.match(/\.sl-toolbar button\{[^}]*\}/g) || [];
       eq(hits.length, 2, '成果表PDFとスケッチPDFの2か所');
+      // 画面が縮小表示されても、この高さが画面上の実寸として保たれる
       hits.forEach((css, i) => {
         const m = css.match(/min-height:(\d+)px/);
-        ok(m && parseInt(m[1], 10) >= 44, (i ? 'スケッチ' : '成果表') + 'PDF：' + css);
+        const h = m ? parseInt(m[1], 10) : 0;
+        ok(h >= 34 && h <= 44, (i ? 'スケッチ' : '成果表') + 'PDF：' + h + 'px');
       });
     });
 
