@@ -395,9 +395,9 @@ function defineTests(){
     // iPhoneのSpeechRecognitionは、途中経過や複数候補を頼むと結果を返さなく
     // なることがある。iPhoneでは既定で「互換モード」（端末まかせの一番単純な
     // 録音）にして、手動でも切り替えられるようにしている。
-    const withCompat = async (on, fn) => {
-      const before = ev("localStorage.getItem('suijun_voice_compat')");
-      ev("localStorage.setItem('suijun_voice_compat','" + (on ? '1' : '0') + "')");
+    const withCompat = async (mode, fn) => {
+      const before = ev("localStorage.getItem('suijun_voice_mode')");
+      ev("setVoiceMode(" + JSON.stringify(mode) + ", true)");
       const realA = W.SpeechRecognition, realB = W.webkitSpeechRecognition;
       const seen = [];
       class MockSR{
@@ -414,13 +414,14 @@ function defineTests(){
       finally {
         try{ ev("releaseVoice()"); }catch(e){}
         W.SpeechRecognition = realA; W.webkitSpeechRecognition = realB;
-        if(before === null) ev("localStorage.removeItem('suijun_voice_compat')");
-        else ev("localStorage.setItem('suijun_voice_compat'," + JSON.stringify(before) + ")");
+        ev("voiceSingleton=null");
+        if(before === null) ev("localStorage.removeItem('suijun_voice_mode')");
+        else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(before) + ")");
       }
     };
 
     check('互換モードでは途中経過も複数候補も頼まない', async () => {
-      await withCompat(true, async seen => {
+      await withCompat('compatA', async seen => {
         ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
         ev("renderTbl()");
         ev("startVoice(1,'bs')");
@@ -432,7 +433,7 @@ function defineTests(){
     });
 
     check('互換モードでは打ち切り（abort）を使わない', async () => {
-      await withCompat(true, async () => {
+      await withCompat('compatA', async () => {
         ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
         ev("renderTbl()");
         ev("startVoice(1,'bs')"); await sleep(20);
@@ -443,7 +444,7 @@ function defineTests(){
     });
 
     check('通常モードでは途中経過と複数候補を使う', async () => {
-      await withCompat(false, async seen => {
+      await withCompat('normal', async seen => {
         ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
         ev("renderTbl()");
         ev("startVoice(1,'bs')");
@@ -451,6 +452,46 @@ function defineTests(){
         eq(seen[0].interim, true, '途中経過');
         ok(seen[0].alts > 1, '候補の数：' + seen[0].alts);
       });
+    });
+
+    check('互換Bは認識オブジェクトを作り直さない', async () => {
+      // iPhoneは1回成功したあと新しく作ると、開始しても何も返さなくなる。
+      // 互換Bではひとつを使い回して、その状態を避ける。
+      await withCompat('compatB', async () => {
+        ev("voiceSingleton=null");
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')"); await sleep(20);
+        const first = W.__mock;
+        W.__mock._final(['1.526']); await sleep(30);
+        ev("startVoice(1,'fs')"); await sleep(20);
+        ok(W.__mock === first, '2回目も同じ認識オブジェクトを使っている');
+        W.__mock._final(['2.555']); await sleep(30);
+        eq(ev("rows[0].bs"), '1.526', '1回目');
+        eq(ev("rows[0].fs"), '2.555', '2回目');
+      });
+    });
+
+    check('互換Aは毎回あたらしく作る', async () => {
+      await withCompat('compatA', async () => {
+        ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("startVoice(1,'bs')"); await sleep(20);
+        const first = W.__mock;
+        W.__mock._final(['1.526']); await sleep(30);
+        ev("startVoice(1,'fs')"); await sleep(20);
+        ok(W.__mock !== first, '2回目はあたらしい認識オブジェクト');
+      });
+    });
+
+    check('応答が無ければ次回は別の方式に切り替える', () => {
+      const before = ev("localStorage.getItem('suijun_voice_mode')");
+      ev("setVoiceMode('compatB', true)");
+      eq(ev("fallbackVoiceMode()"), 'compatA', '互換B → 互換A');
+      eq(ev("fallbackVoiceMode()"), 'normal',  '互換A → 通常');
+      eq(ev("fallbackVoiceMode()"), 'compatB', '通常 → 互換B（一周する）');
+      if(before === null) ev("localStorage.removeItem('suijun_voice_mode')");
+      else ev("localStorage.setItem('suijun_voice_mode'," + JSON.stringify(before) + ")");
     });
 
     check('診断に必要なことが出そろっている', () => {

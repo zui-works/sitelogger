@@ -503,12 +503,13 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
     </div>
     <div style="padding:4px 20px 8px;">
       <div id="vd-body" style="font-size:12px;line-height:1.7;color:var(--color-text-primary);white-space:pre-wrap;word-break:break-all;background:var(--color-background-secondary);border-radius:10px;padding:10px 12px;max-height:46vh;overflow:auto;font-family:var(--font-mono);"></div>
-      <label style="display:flex;align-items:center;gap:8px;margin-top:12px;padding:10px 12px;background:var(--color-background-secondary);border-radius:var(--border-radius-md);cursor:pointer;">
-        <input type="checkbox" id="vd-compat" onchange="setVoiceCompat(this.checked)" style="width:20px;height:20px;flex:none;">
-        <span style="font-size:13px;line-height:1.5;">互換モードで録音する<br>
-          <span style="font-size:11px;color:var(--color-text-secondary);">途中経過や複数候補を使わず、端末まかせの一番単純な方法で録音します。iPhoneでうまく動かないときに試してください。</span>
-        </span>
-      </label>
+      <div class="dsp-label" style="margin-top:14px;">録音方式</div>
+      <div class="dsp-row" id="vd-mode">
+        <button type="button" onclick="setVoiceMode('normal')">通常</button>
+        <button type="button" onclick="setVoiceMode('compatA')">互換A</button>
+        <button type="button" onclick="setVoiceMode('compatB')">互換B</button>
+      </div>
+      <div class="dsp-note">通常＝速いが端末を選びます（Android向け）。互換A＝単純な録音を毎回つくり直す。互換B＝単純な録音をひとつ使い回す（iPhone向け）。<b>応答が無かったときは、次回から自動でもう一方に切り替えます。</b></div>
     </div>
     <button class="upgrade-btn-primary" onclick="copyVoiceDiag()">📋 この内容をコピー</button>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="clearVoiceDiag()">記録を消す</button>
@@ -2856,22 +2857,44 @@ function isIOS(){
       (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
   }catch(e){ return false; }
 }
-// 互換モード：途中経過も複数候補も使わず、端末まかせの一番単純な録音にする。
-// iPhoneのSpeechRecognitionは途中経過を頼むと結果を返さなくなることが報告されて
-// いるため、iPhoneでは既定でこちらを使う。手動でも切り替えられる。
-function voiceCompat(){
+// 録音方式は3つ。端末によってどれが動くかが変わるので切り替えられるようにする。
+//   normal  … 途中経過＋複数候補。速くて取りこぼしにくい（Android向け）
+//   compatA … 端末まかせの単純な録音。毎回あたらしく作り直す
+//   compatB … 端末まかせの単純な録音。ひとつを作って使い回す
+// iPhoneでは、1回成功したあと新しく作り直すと、次から
+// 「開始はするが何も返ってこない」状態になることが実機の記録で分かった。
+// 作り直しをやめる compatB を既定にする。
+const VOICE_MODES=['normal','compatA','compatB'];
+const VOICE_MODE_NAMES={normal:'通常',compatA:'互換A（毎回つくり直す）',compatB:'互換B（ひとつを使い回す）'};
+function voiceMode(){
   try{
-    const v=localStorage.getItem('suijun_voice_compat');
-    if(v==='1')return true;
-    if(v==='0')return false;
+    const v=localStorage.getItem('suijun_voice_mode');
+    if(VOICE_MODES.indexOf(v)>=0)return v;
+    // 以前の設定からの引き継ぎ
+    const old=localStorage.getItem('suijun_voice_compat');
+    if(old==='1')return 'compatB';
+    if(old==='0')return 'normal';
   }catch(e){}
-  return isIOS();
+  return isIOS()?'compatB':'normal';
 }
-function setVoiceCompat(on){
-  try{ localStorage.setItem('suijun_voice_compat',on?'1':'0'); }catch(e){}
-  vlog('互換モード'+(on?'オン':'オフ'));
+function setVoiceMode(m,quiet){
+  if(VOICE_MODES.indexOf(m)<0)return;
+  try{ localStorage.setItem('suijun_voice_mode',m); }catch(e){}
+  voiceSingleton=null;   // 方式を変えたら持ち越さない
+  if(!quiet)vlog('録音方式を「'+VOICE_MODE_NAMES[m]+'」に変更');
   renderVoiceDiag();
 }
+function voiceCompat(){ return voiceMode()!=='normal'; }
+// 応答が無かったときに、次回はもう一方の方式を試す
+function fallbackVoiceMode(){
+  const m=voiceMode();
+  const next=(m==='compatB')?'compatA':(m==='compatA'?'normal':'compatB');
+  setVoiceMode(next,true);
+  vlog('応答が無かったため、次回は「'+VOICE_MODE_NAMES[next]+'」で試します');
+  return next;
+}
+// compatB で使い回す認識オブジェクト
+let voiceSingleton=null;
 // 音声の経過を控えておく。URLの末尾に #debug を付けると画面下に出る。
 // 「2回目が入らない」のような、実機でしか起きない症状の切り分け用。
 window.voiceLog=[];
@@ -2881,7 +2904,7 @@ function voiceDiagText(){
   L.push('開き方: '+(isStandalone()?'ホーム画面のアイコン':'ブラウザのタブ'));
   L.push('端末: '+(isIOS()?'iPhone/iPad':'その他'));
   L.push('音声認識: '+(SR?'使える':'この端末では使えません'));
-  L.push('録音方式: '+(voiceCompat()?'互換モード':'通常'));
+  L.push('録音方式: '+VOICE_MODE_NAMES[voiceMode()]);
   L.push('いまの状態: '+(voiceRec?'録音オブジェクトが残っている':'待機')+' / voiceBusy='+voiceBusy);
   L.push('UA: '+(navigator.userAgent||''));
   L.push('');
@@ -2893,8 +2916,13 @@ function voiceDiagText(){
 function renderVoiceDiag(){
   const el=document.getElementById('vd-body');
   if(el)el.textContent=voiceDiagText();
-  const cb=document.getElementById('vd-compat');
-  if(cb)cb.checked=voiceCompat();
+  const row=document.getElementById('vd-mode');
+  if(row){
+    const m=voiceMode();
+    Array.prototype.forEach.call(row.querySelectorAll('button'),function(b,i){
+      b.classList.toggle('active',VOICE_MODES[i]===m);
+    });
+  }
 }
 function showVoiceDiag(){
   renderVoiceDiag();
@@ -3002,7 +3030,17 @@ function runVoice(onText,retry){
   // そこで🎤を押しても何も起きない ＝「音声入力が使えない」状態になっていた。
   const kbAtStart=activeKb;
   voiceGotResult=false;
-  const rec=new SR();
+  const mode=voiceMode();
+  const compat=(mode!=='normal');
+  // 互換Bでは作り直さずに同じものを使い回す。
+  // iPhoneは1回成功したあと新しく作ると、開始はしても何も返さなくなる。
+  let rec;
+  if(mode==='compatB'){
+    if(!voiceSingleton){ voiceSingleton=new SR(); }
+    rec=voiceSingleton;
+  }else{
+    rec=new SR();
+  }
   let done=false;
   const rst=(keepBar)=>{
     if(done)return; // onend と onerror が両方来ても一度しか走らせない
@@ -3021,7 +3059,6 @@ function runVoice(onText,retry){
     }
   };
 
-  const compat=voiceCompat();
   rec.lang='ja-JP';rec.continuous=false;
   // 通常は途中経過も受け取る。端末まかせだと「言い終わり」の判定に1.5〜2秒かかり、
   // 入力されるまで待たされるため、途中経過が止まったら自分で締めて早く確定させる。
@@ -3034,7 +3071,7 @@ function runVoice(onText,retry){
     // ことが多い。受け取る側で「数値として読める最初の候補」を選ぶ。
     try{ rec.maxAlternatives=5; }catch(e){}
   }
-  vlog('設定 '+(compat?'互換':'通常')+(isStandalone()?' / ホーム画面':' / ブラウザ'));
+  vlog('設定 '+VOICE_MODE_NAMES[mode]+(isStandalone()?' / ホーム画面':' / ブラウザ'));
 
   let lastInterim='';
   let silenceT=null;
@@ -3060,11 +3097,23 @@ function runVoice(onText,retry){
       clearSilence();
       vlog('確定 '+JSON.stringify(finals.slice(0,3)));
       deliver(finals);
-      // 結果は受け取ったので、端末の onend を待たずにここで終わらせる。
-      // onend が来ない端末があり、待っていると次の録音を始められない。
-      // （互換モードでは releaseVoice 側が abort を使わないので、
-      //   端末の音声の仕組みは stop() で自然に解放される）
-      rst();
+      if(!compat){
+        // 通常モードは、端末の onend を待たずにここで終わらせる（速さ優先）
+        rst();
+        return;
+      }
+      // 互換モードでは、聞き取った直後に stop() を呼ばない。
+      // iPhoneはまだ後始末の途中で、ここで触ると端末側の音声の仕組みが
+      // 解放されないまま残り、次の録音が無反応になる（実機の記録で判明）。
+      // 見た目だけ先に戻し、終了通知が来るまで待つ。
+      resetVoiceUI();
+      if(lbl&&activeKb===kbAtStart)lbl.textContent=origLbl;
+      if(voiceWatchdog){clearTimeout(voiceWatchdog);voiceWatchdog=null;}
+      voiceWatchdog=setTimeout(()=>{
+        vlog('終了通知が来ないので打ち切り');
+        try{ rec.stop(); }catch(err){}
+        rst(true);
+      },5000);
       return;
     }
     // 途中経過が0.8秒更新されなければ、言い終わったとみなして締める
@@ -3122,11 +3171,16 @@ function runVoice(onText,retry){
   // 結果も終了通知も来ないまま固まる端末があるので、一定時間で必ず後片付けする。
   // 20秒は現場では長すぎる（押しても反応しないように見える時間が続く）ので短くした。
   voiceWatchdog=setTimeout(()=>{
-    vlog('10秒たっても応答なし → 打ち切り');
+    vlog('7秒たっても応答なし → 打ち切り');
     try{ compat?rec.stop():rec.abort(); }catch(e){}
+    voiceSingleton=null;            // 使い回していたものは壊れている可能性が高い
+    const next=fallbackVoiceMode(); // 次回は別の方式で試す
     rst(true);
-    if(lbl&&activeKb===kbAtStart)lbl.textContent='🎤 応答がありません（もう一度）';
-  },10000);
+    if(lbl&&activeKb===kbAtStart){
+      lbl.textContent='🎤 応答なし → '+(next.indexOf('compat')===0?'別の方式':'通常の方式')+'で再試行を';
+      setTimeout(()=>{ if(lbl&&lbl.textContent.indexOf('応答なし')>=0)lbl.textContent=origLbl; },3500);
+    }
+  },7000);
 }
 
 // 測点名の読み上げを表記に整える（No. / BM / KP / IP など）
