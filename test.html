@@ -496,7 +496,7 @@ function defineTests(){
 
     check('診断に必要なことが出そろっている', () => {
       const t = ev("voiceDiagText()");
-      ['開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {
+      ['アプリの版', '開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {
         ok(t.indexOf(k) >= 0, '診断に「' + k + '」が出る');
       });
     });

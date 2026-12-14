@@ -487,6 +487,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
     </div>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);" onclick="resetDisplay()">既定に戻す</button>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="showVoiceDiag()">🎤 音声入力の診断</button>
+    <div style="font-size:11px;color:var(--color-text-secondary);text-align:center;margin-top:8px;" id="dsp-build"></div>
     <button class="upgrade-btn-primary" style="background:none;color:var(--color-text-secondary);border:none;font-size:13px;margin-top:4px;" onclick="closeDisplay()">閉じる</button>
   </div>
 </div>
@@ -1369,6 +1370,7 @@ function resetDisplay(){
 }
 function showDisplay(){
   applyDisplay(loadDisplay());
+  try{ showBuild(); }catch(e){}
   document.getElementById('display-modal').style.display='flex';
 }
 function closeDisplay(){ document.getElementById('display-modal').style.display='none'; }
@@ -2844,6 +2846,9 @@ function captureForCell(rid,field){
 // 外から安全に録音を止める。stop()は「ここまでに聞き取った内容を確定させて終わる」
 // 動作なので、言い終わる前に完了ボタンを押した場合でも入力は活きる。
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
+// アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
+// 中身を変えて渡すたびに、この日付＋枝番を上げること。
+const APP_BUILD='2026-12-14b';
 const KB_VOICE_LABEL='🎤 音声';
 // ホーム画面に追加したアプリとして開いているか（iPhoneではここで挙動が変わる）
 function isStandalone(){
@@ -2901,6 +2906,7 @@ window.voiceLog=[];
 function voiceDiagText(){
   const L=[];
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  L.push('アプリの版: '+APP_BUILD);
   L.push('開き方: '+(isStandalone()?'ホーム画面のアイコン':'ブラウザのタブ'));
   L.push('端末: '+(isIOS()?'iPhone/iPad':'その他'));
   L.push('音声認識: '+(SR?'使える':'この端末では使えません'));
@@ -2923,6 +2929,10 @@ function renderVoiceDiag(){
       b.classList.toggle('active',VOICE_MODES[i]===m);
     });
   }
+}
+function showBuild(){
+  const el=document.getElementById('dsp-build');
+  if(el)el.textContent='アプリの版 '+APP_BUILD;
 }
 function showVoiceDiag(){
   renderVoiceDiag();
