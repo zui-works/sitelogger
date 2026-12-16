@@ -1675,12 +1675,64 @@ function selAll(el){
   try{ el.select(); }catch(e){}
   setTimeout(()=>{ try{ el.setSelectionRange(0,(el.value||'').length); }catch(e){} },0);
 }
-// セルから離れたときに値を整える。読み上げた言い方もここで数値に直す。
+// セルに入ったときの用意。
+// 音声モードでは中身を空にして、元の値は薄い文字で残す。
+// iPhoneの音声入力は「いま欄にある文字に足す」動きをすることがあり、
+// 全選択しただけでは 1.562 が 11.562 のように二重になる。
+// 最初から空なら、何が起きても読み上げた値だけが残る。
+// 何も入れずに離れたときは元の値に戻す。
+function prepCell(el){
+  if(!el)return;
+  if(!cellVoice()){ el.select(); return; }
+  const cur=el.value;
+  if(cur!==''){
+    el.dataset.prev=cur;
+    el.dataset.ph=el.getAttribute('placeholder')||'';
+    el.setAttribute('placeholder',cur);
+    el.value='';
+  }
+}
+// セルから離れたときの整え。
+// すぐに整えてはいけない。iPhoneの音声入力は、欄から離れたあとに
+// 確定した文字を流してくることがあり、先に「1」を「1.000」に直してしまうと
+// そこへ続きが足されて「1.000.562」のように壊れる。
+// 少し待って、文字が流れ終わってから一度だけ整える。
 function commitCell(el,idx,field){
-  if(!el||el.value==='')return;
+  if(!el)return;
+  _settleUntil=Date.now()+700;
+  if(el._lateT)clearTimeout(el._lateT);
+  el._lateT=setTimeout(()=>finishCell(el,idx,field),600);
+}
+function finishCell(el,idx,field){
+  _settleUntil=0;
+  if(!el){ flushPendingRender(); return; }
+  el._lateT=null;
+  if(document.activeElement===el)return;   // 戻ってきていたら触らない
+  if(!el.isConnected){
+    // 待っている間に表が描き直されていた場合。欄は無いが控えた値は残っている
+    // ので、保存されている値のほうを整えて描き直す。
+    const arr=getCurRows();
+    if(arr[idx]){
+      const v2=normCellValue(arr[idx][field]);
+      if(v2!==arr[idx][field])updateField(idx,field,v2);
+    }
+    _pendingRender=true;
+    flushPendingRender();
+    return;
+  }
+  // 空のまま離れたら、入る前の値に戻す（見ただけで消えてしまわないように）
+  if(el.value===''&&el.dataset.prev)el.value=el.dataset.prev;
+  if(el.dataset.ph!==undefined){
+    if(el.dataset.ph==='')el.removeAttribute('placeholder');
+    else el.setAttribute('placeholder',el.dataset.ph);
+    delete el.dataset.ph;
+  }
+  delete el.dataset.prev;
+  if(el.value===''){ updateField(idx,field,''); flushPendingRender(); return; }
   const v=normCellValue(el.value);
   if(v!==el.value)el.value=v;
   updateField(idx,field,el.value);
+  flushPendingRender();
 }
 
 function fmtInput(el,cb){
@@ -2066,12 +2118,23 @@ function loadCurrentState(){
 }
 
 // ===== STORAGE =====
+// 入力欄に触っている最中かどうか。音声入力（ディクテーション）は数秒かかり、
+// その途中で保存や再描画が走ると、端末側が「どこまで書いたか」を見失って
+// 入れたはずの文字が二重になる（1.562 が 11.562 になる）。
+// 入力中は保存を後回しにして、欄から離れてからまとめて書き出す。
+function isTypingInCell(){
+  const a=document.activeElement;
+  return !!(a&&a.tagName==='INPUT'&&(a.classList.contains('ni')||a.classList.contains('pi')||a.classList.contains('di')));
+}
 function markDirty(){
   try{updateMISummary();}catch(e){}
   const ind=document.getElementById('save-ind');
   ind.textContent='…';ind.style.color='#d97706';
   clearTimeout(autoSaveTimer);
-  autoSaveTimer=setTimeout(()=>saveToStorage(),1200);
+  autoSaveTimer=setTimeout(function tick(){
+    if(isTypingInCell()){ autoSaveTimer=setTimeout(tick,1200); return; }
+    saveToStorage();
+  },1200);
 }
 // 保存失敗の案内は「一度だけ」。backupStart() は内部で flushSaveNow()→saveToStorage()
 // を呼ぶため、失敗が続く状況ではフラグを立てないと無限に呼び合う。
@@ -2447,6 +2510,17 @@ function removeRow(id){
 }
 function updateField(idx,field,val){getCurRows()[idx][field]=val;markDirty();updateCalcCells();}
 
+// 音声入力・日本語変換の途中では、数えている最中の文字が流れてくる。
+// その都度ここで値を書き戻すと端末が混乱するので、確定するまでは何もしない。
+function onCellInput(ev,idx,field,el){
+  if(ev&&ev.isComposing)return;
+  // 入力中は、来た文字をそのまま控えるだけ。ここで「1」を「1.000」などに
+  // 整えてしまうと、端末が続きの文字をそこに足してきて壊れる。
+  updateField(idx,field,el.value);
+  // 離れたあとに確定文字が流れてきた場合も、整えるのは少し待ってから。
+  if(document.activeElement!==el)commitCell(el,idx,field);
+}
+
 // 観測値の表記を小数第3位に揃える。
 // 入力欄の onblur でも整形しているが、blurが起きないまま表が描き直される経路
 // （行の挿入・削除、往復の切り替え、視準距離のON/OFFなど）があり、そのとき
@@ -2645,7 +2719,41 @@ function calcGH(arr,startGH,kM){
   return res;
 }
 
+// 表の描き直しは、セルに触っている間は行わない。
+// 描き直すと入力欄そのものが作り直されるため、音声入力の最中だと端末が
+// 「どこへ書いていたか」を見失い、入れたはずの文字が二重になる
+// （1.562 が 11.562 になる）。保存のたびに写真を読み直して描き直す経路が
+// あり、読み上げ中にちょうど重なっていた。
+// 触っている間は予約だけしておき、欄から離れたときにまとめて描き直す。
+let _pendingRender=false,_renderRetryT=null;
+// セルから離れた直後も、まだ描き直してはいけない。
+// iPhoneの音声入力は離れたあとに確定した文字を流してくるので、その間に
+// 入力欄を作り直すと、届いた文字が行方不明になり古い値が残る。
+// 「いつまで待つか」を時刻で持つ。旗にすると、途中で表が作り直されたときに
+// 下ろし忘れて、表が二度と描き直されなくなる危険がある。
+let _settleUntil=0;
+function cellSettling(){ return Date.now()<_settleUntil; }
 function renderTbl(){
+  if(isTypingInCell()||cellSettling()){
+    _pendingRender=true;
+    clearTimeout(_renderRetryT);
+    _renderRetryT=setTimeout(flushPendingRender,300);
+    return;
+  }
+  _pendingRender=false;
+  renderTblNow();
+}
+function flushPendingRender(){
+  if(!_pendingRender)return;
+  if(isTypingInCell()||cellSettling()){
+    clearTimeout(_renderRetryT);
+    _renderRetryT=setTimeout(flushPendingRender,300);
+    return;
+  }
+  _pendingRender=false;
+  renderTblNow();
+}
+function renderTblNow(){
   const tb=document.getElementById('obs-tb');tb.innerHTML='';
   const arr=getCurRows(),isRet=viewMode==='ret';
   const K=parseFloat(document.getElementById('k-corr').value)||0,kM=K/1000;
@@ -2689,9 +2797,9 @@ function renderTbl(){
       return `
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;">
         <input class="ni" id="ni-${r.id}-${field}" ${cellInputAttrs()} value="${esc(norm3(val))}" placeholder="—"
-          onfocus="this.select();focusNi(${i},'${field}',${r.id})"
-          oninput="updateField(${i},'${field}',this.value)"
-          onchange="updateField(${i},'${field}',this.value)"
+          onfocus="prepCell(this);focusNi(${i},'${field}',${r.id})"
+          oninput="onCellInput(event,${i},'${field}',this)"
+          onchange="onCellInput(event,${i},'${field}',this)"
           onkeydown="if(event.key==='Enter'){blurKb();this.blur();}"
           onblur="commitCell(this,${i},'${field}');scheduleKbHide();">${distInput}${ocrBadge}
       </div>`;
@@ -2891,7 +2999,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-16a';
+const APP_BUILD='2026-12-16b';
 // セルを直接読み上げられるようにするか。
 // 数字キーパッドには🎤が無いので、オンのときは観測値のセルを
 // 文字キーボード（🎤つき）が出る種類に変える。
@@ -2908,7 +3016,8 @@ function setCellVoice(on){
   try{ localStorage.setItem('suijun_cell_voice',on?'1':'0'); }catch(e){}
   const cb=document.getElementById('dsp-cellvoice');
   if(cb)cb.checked=on;
-  try{ renderTbl(); }catch(e){}
+  // キーボードの種類が変わるので、ここだけは待たずに描き直す
+  try{ _settleUntil=0; _pendingRender=false; renderTblNow(); }catch(e){}
 }
 // セルの入力欄の種類。文字キーボードを出すときは type=number が使えない。
 function cellInputAttrs(){
@@ -5511,6 +5620,8 @@ newSkPage();
 updateWorkerDatalist();
 // 観測表の見出し追従・横スクロールの案内
 try{ initObsScrollUI(); }catch(e){}
+// どのセルからも離れたら、溜めていた表の描き直しを流す
+document.addEventListener('focusout',()=>{ setTimeout(()=>{ try{ flushPendingRender(); }catch(e){} },800); });
 // 文字サイズボタンの初期表示
 try{ markTxSizeButtons(); }catch(e){}
 </script>

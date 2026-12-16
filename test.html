@@ -602,7 +602,21 @@ function defineTests(){
   group('セルを直接読み上げる', () => {
     // 数字キーパッドには🎤が無いので、オンのときは観測値のセルを
     // 文字キーボード（🎤つき）が出る種類に変える。
+    // 前の検査がセルに触れたまま終わっていると、表の描き直しが
+    // 「入力中なので後回し」になって持ち越される。各検査の最初で手を離す。
+    const blurAll = () => ev("if(document.activeElement&&document.activeElement.blur)document.activeElement.blur()");
+    const withCellVoiceAsync = async (on, fn) => {
+      blurAll();
+      const before = ev("localStorage.getItem('suijun_cell_voice')");
+      ev("setCellVoice(" + (on ? 'true' : 'false') + ")");
+      try { await fn(); }
+      finally {
+        if(before === null){ ev("localStorage.removeItem('suijun_cell_voice')"); ev("renderTbl()"); }
+        else ev("setCellVoice(" + (before === '1' ? 'true' : 'false') + ")");
+      }
+    };
     const withCellVoice = (on, fn) => {
+      blurAll();
       const before = ev("localStorage.getItem('suijun_cell_voice')");
       ev("setCellVoice(" + (on ? 'true' : 'false') + ")");
       try { fn(); }
@@ -623,21 +637,108 @@ function defineTests(){
       });
     });
 
-    check('読み上げた言い方がセルで数値に直る', () => {
+    check('読み上げた言い方がセルで数値に直る', async () => {
       ev("openRoute(routes[0].id)");
       ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
-      withCellVoice(true, () => {
-        const say = (field, spoken) => {
+      await withCellVoiceAsync(true, async () => {
+        const say = async (field, spoken) => {
           const el = W.document.getElementById('ni-1-' + field);
           el.focus(); el.value = spoken;
           el.dispatchEvent(new W.Event('input', {bubbles:true}));
           el.blur();
+          await sleep(800);                 // 整えるのを待つ（読み上げの遅れ対策）
           return W.document.getElementById('ni-1-' + field).value;
         };
-        eq(say('bs', '1.526'), '1.526', 'そのままの数字');
-        eq(say('fs', 'マイナス0.458'), '-0.458', '「マイナス」');
-        eq(say('bs', '2点756'), '2.756', '「点」');
+        eq(await say('bs', '1.526'), '1.526', 'そのままの数字');
+        eq(await say('fs', 'マイナス0.458'), '-0.458', '「マイナス」');
+        eq(await say('bs', '2点756'), '2.756', '「点」');
         eq(ev("rows[0].fs"), '-0.458', '保存された値');
+      });
+    });
+
+    check('セルに入ると空になり、元の値は薄く残る', () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM3',bs:'2.222',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      withCellVoice(true, () => {
+        const el = W.document.getElementById('ni-1-bs');
+        el.focus();
+        eq(el.value, '', '中身は空');
+        eq(el.getAttribute('placeholder'), '2.222', '元の値が薄く出る');
+        el.blur();
+      });
+    });
+
+    check('見ただけで離れたら元の値に戻る', async () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM3',bs:'2.222',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      await (async () => {
+        blurAll();
+        const before = ev("localStorage.getItem('suijun_cell_voice')");
+        ev("setCellVoice(true)");
+        try{
+          const el = W.document.getElementById('ni-1-bs');
+          el.focus(); el.blur();
+          await sleep(800);
+          eq(W.document.getElementById('ni-1-bs').value, '2.222', '欄の表示');
+          eq(ev("rows[0].bs"), '2.222', '保存されている値');
+        } finally {
+          if(before === null){ ev("localStorage.removeItem('suijun_cell_voice')"); ev("renderTbl()"); }
+          else ev("setCellVoice(" + (before === '1' ? 'true' : 'false') + ")");
+        }
+      })();
+    });
+
+    check('離れたあとに届く読み上げでも値が二重にならない', async () => {
+      // iPhoneの音声入力は、別のセルに移ったあとに確定した文字を流してくる。
+      // 離れた時点ですぐ「1」を「1.000」に整えると、そこへ続きが足されて
+      // 「1.000.562」のように壊れる。整えるのを少し待つことで防いでいる。
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM3',bs:'2.222',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      blurAll();
+      const before = ev("localStorage.getItem('suijun_cell_voice')");
+      ev("setCellVoice(true)");
+      try{
+        const el = W.document.getElementById('ni-1-bs');
+        el.focus();
+        el.value = '1';                                    // 読み上げ途中の仮の文字
+        el.dispatchEvent(new W.Event('input', {bubbles:true}));
+        el.blur();                                         // 別のセルへ移る
+        await sleep(120);
+        el.value = el.value + '.562';                      // そのあと確定文字が届く
+        el.dispatchEvent(new W.Event('input', {bubbles:true}));
+        await sleep(900);
+        eq(W.document.getElementById('ni-1-bs').value, '1.562', '欄の表示');
+        eq(ev("rows[0].bs"), '1.562', '保存されている値');
+      } finally {
+        if(before === null){ ev("localStorage.removeItem('suijun_cell_voice')"); ev("renderTbl()"); }
+        else ev("setCellVoice(" + (before === '1' ? 'true' : 'false') + ")");
+      }
+    });
+
+    check('読み上げている間は自動保存を走らせない', async () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM3',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      ev("renderTbl()");
+      ev("window.__saveCount=0; if(!window.__saveWrapped){window.__saveWrapped=true; const _o=saveToStorage; window.saveToStorage=function(){window.__saveCount++;return _o.apply(this,arguments);};}");
+      const el = W.document.getElementById('ni-1-bs');
+      el.focus();
+      el.value = '1';
+      el.dispatchEvent(new W.Event('input', {bubbles:true}));
+      await sleep(1800);
+      eq(ev("window.__saveCount"), 0, '入力中の保存回数');
+      el.blur();
+      await sleep(1600);
+      ok(ev("window.__saveCount") >= 1, '離れたら保存される：' + ev("window.__saveCount"));
+    });
+
+    check('数字キーパッドのときは中身を消さない', () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM3',bs:'2.222',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      withCellVoice(false, () => {
+        const el = W.document.getElementById('ni-1-bs');
+        el.focus();
+        eq(el.value, '2.222', '値はそのまま残る');
+        el.blur();
       });
     });
 
@@ -649,7 +750,8 @@ function defineTests(){
         el.focus(); el.value = 'あいうえお';
         el.dispatchEvent(new W.Event('input', {bubbles:true}));
         el.blur();
-        eq(W.document.getElementById('ni-1-bs').value, 'あいうえお', '勝手に消さない');
+        eq(el.value, 'あいうえお', '勝手に消さない');
+        el.blur();
         // 計算には乗らない（IHが出ない）ことを確かめる
         const r = W.calcGH([{id:1,point:'BM1',bs:'あいうえお',fs:'',is_:''}], 10, 0);
         eq(r[0].ihD, '', '計算には使われない');
@@ -1118,6 +1220,12 @@ async function run(){
     out.appendChild(box);
     for(const c of g.cases){
       let err = null;
+      // 前の検査がセルに触れたままだと、表の描き直しが後回しのまま
+      // 持ち越されて次の検査が巻き添えになる。毎回ここで手を離して流す。
+      try{
+        W.eval("if(document.activeElement&&document.activeElement.blur)document.activeElement.blur();"
+             + "_settleUntil=0; if(typeof flushPendingRender==='function')flushPendingRender();");
+      }catch(e){}
       try { await c.fn(); } catch(e){ err = e; }
       const row = document.createElement('div');
       row.className = 'case';
