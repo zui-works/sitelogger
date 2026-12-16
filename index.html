@@ -484,6 +484,13 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <button type="button" onclick="setDisplay('accent','black')">黒</button>
       </div>
       <div class="dsp-note">画面の色だけが変わります。PDFやCSVの出力は変わりません。</div>
+      <div class="dsp-label" style="margin-top:14px;">音声入力</div>
+      <label style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:var(--color-background-secondary);border-radius:var(--border-radius-md);cursor:pointer;">
+        <input type="checkbox" id="dsp-cellvoice" onchange="setCellVoice(this.checked)" style="width:20px;height:20px;flex:none;margin-top:1px;">
+        <span style="font-size:13px;line-height:1.5;">セルを直接読み上げられるようにする<br>
+          <span style="font-size:11px;color:var(--color-text-secondary);">観測値のセルをタップしたときに、🎤 の付いた文字キーボードが出ます。セルの上で直接読み上げられます。<b>オフにすると数字キーパッドに戻ります</b>（手打ちが多い方はオフが楽です）。</span>
+        </span>
+      </label>
     </div>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);" onclick="resetDisplay()">既定に戻す</button>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="showVoiceDiag()">🎤 音声入力の診断</button>
@@ -1398,7 +1405,7 @@ function resetDisplay(){
 }
 function showDisplay(){
   applyDisplay(loadDisplay());
-  try{ showBuild(); }catch(e){}
+  try{ showBuild(); showCellVoice(); }catch(e){}
   document.getElementById('display-modal').style.display='flex';
 }
 function closeDisplay(){ document.getElementById('display-modal').style.display='none'; }
@@ -1668,6 +1675,14 @@ function selAll(el){
   try{ el.select(); }catch(e){}
   setTimeout(()=>{ try{ el.setSelectionRange(0,(el.value||'').length); }catch(e){} },0);
 }
+// セルから離れたときに値を整える。読み上げた言い方もここで数値に直す。
+function commitCell(el,idx,field){
+  if(!el||el.value==='')return;
+  const v=normCellValue(el.value);
+  if(v!==el.value)el.value=v;
+  updateField(idx,field,el.value);
+}
+
 function fmtInput(el,cb){
   scheduleKbHide();
   if(el.value==='')return;
@@ -2673,12 +2688,12 @@ function renderTbl(){
         <button type="button" class="ocr-badge" onclick="openOcrImg(${r.id},'${field}','${isRet?'ret':'out'}')" title="読み取り時の液晶を見る">📷 液晶</button>`:'';
       return `
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:2px;">
-        <input class="ni" id="ni-${r.id}-${field}" type="number" step="0.001" value="${esc(norm3(val))}" placeholder="—"
+        <input class="ni" id="ni-${r.id}-${field}" ${cellInputAttrs()} value="${esc(norm3(val))}" placeholder="—"
           onfocus="this.select();focusNi(${i},'${field}',${r.id})"
           oninput="updateField(${i},'${field}',this.value)"
           onchange="updateField(${i},'${field}',this.value)"
           onkeydown="if(event.key==='Enter'){blurKb();this.blur();}"
-          onblur="if(this.value!==''){const n=parseFloat(this.value);if(!isNaN(n)){this.value=n.toFixed(3);updateField(${i},'${field}',this.value);}}scheduleKbHide();">${distInput}${ocrBadge}
+          onblur="commitCell(this,${i},'${field}');scheduleKbHide();">${distInput}${ocrBadge}
       </div>`;
     };
 
@@ -2876,7 +2891,41 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-14d';
+const APP_BUILD='2026-12-16a';
+// セルを直接読み上げられるようにするか。
+// 数字キーパッドには🎤が無いので、オンのときは観測値のセルを
+// 文字キーボード（🎤つき）が出る種類に変える。
+// そのぶん手打ちのときはテンキーでなくなるので、切り替えられるようにしておく。
+function cellVoice(){
+  try{
+    const v=localStorage.getItem('suijun_cell_voice');
+    if(v==='1')return true;
+    if(v==='0')return false;
+  }catch(e){}
+  return isIOS();     // iPhoneは既定でオン（ブラウザの音声認識が使えないため）
+}
+function setCellVoice(on){
+  try{ localStorage.setItem('suijun_cell_voice',on?'1':'0'); }catch(e){}
+  const cb=document.getElementById('dsp-cellvoice');
+  if(cb)cb.checked=on;
+  try{ renderTbl(); }catch(e){}
+}
+// セルの入力欄の種類。文字キーボードを出すときは type=number が使えない。
+function cellInputAttrs(){
+  return cellVoice()
+    ? 'type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"'
+    : 'type="number" step="0.001"';
+}
+// 読み上げ・手打ちのどちらで入ってきた値も、ここで数値に直す。
+// 「マイナス0.458」「2点756」のような言い方もそのまま受け取れる。
+function normCellValue(raw){
+  const t=String(raw==null?'':raw).trim();
+  if(t==='')return '';
+  const n=parseFloat(t);
+  if(!isNaN(n)&&/^[-+]?[0-9.]+$/.test(t))return n.toFixed(3);
+  const v=voiceToNum(t);
+  return v===null?t:v.toFixed(3);
+}
 const KB_VOICE_LABEL='🎤 音声';
 // ホーム画面に追加したアプリとして開いているか（iPhoneではここで挙動が変わる）
 function isStandalone(){
@@ -2980,6 +3029,10 @@ function renderVoiceDiag(){
       b.classList.toggle('active',VOICE_MODES[i]===m);
     });
   }
+}
+function showCellVoice(){
+  const cb=document.getElementById('dsp-cellvoice');
+  if(cb)cb.checked=cellVoice();
 }
 function showBuild(){
   const el=document.getElementById('dsp-build');

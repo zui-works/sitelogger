@@ -599,6 +599,64 @@ function defineTests(){
     });
   });
 
+  group('セルを直接読み上げる', () => {
+    // 数字キーパッドには🎤が無いので、オンのときは観測値のセルを
+    // 文字キーボード（🎤つき）が出る種類に変える。
+    const withCellVoice = (on, fn) => {
+      const before = ev("localStorage.getItem('suijun_cell_voice')");
+      ev("setCellVoice(" + (on ? 'true' : 'false') + ")");
+      try { fn(); }
+      finally {
+        if(before === null){ ev("localStorage.removeItem('suijun_cell_voice')"); ev("renderTbl()"); }
+        else ev("setCellVoice(" + (before === '1' ? 'true' : 'false') + ")");
+      }
+    };
+
+    check('オンにするとセルが文字キーボードの欄になる', () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      withCellVoice(true, () => {
+        eq(W.document.getElementById('ni-1-bs').type, 'text', 'オンのとき');
+      });
+      withCellVoice(false, () => {
+        eq(W.document.getElementById('ni-1-bs').type, 'number', 'オフのとき');
+      });
+    });
+
+    check('読み上げた言い方がセルで数値に直る', () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      withCellVoice(true, () => {
+        const say = (field, spoken) => {
+          const el = W.document.getElementById('ni-1-' + field);
+          el.focus(); el.value = spoken;
+          el.dispatchEvent(new W.Event('input', {bubbles:true}));
+          el.blur();
+          return W.document.getElementById('ni-1-' + field).value;
+        };
+        eq(say('bs', '1.526'), '1.526', 'そのままの数字');
+        eq(say('fs', 'マイナス0.458'), '-0.458', '「マイナス」');
+        eq(say('bs', '2点756'), '2.756', '「点」');
+        eq(ev("rows[0].fs"), '-0.458', '保存された値');
+      });
+    });
+
+    check('数値にならない言葉はそのまま残して気づけるようにする', () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM1',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      withCellVoice(true, () => {
+        const el = W.document.getElementById('ni-1-bs');
+        el.focus(); el.value = 'あいうえお';
+        el.dispatchEvent(new W.Event('input', {bubbles:true}));
+        el.blur();
+        eq(W.document.getElementById('ni-1-bs').value, 'あいうえお', '勝手に消さない');
+        // 計算には乗らない（IHが出ない）ことを確かめる
+        const r = W.calcGH([{id:1,point:'BM1',bs:'あいうえお',fs:'',is_:''}], 10, 0);
+        eq(r[0].ihD, '', '計算には使われない');
+      });
+    });
+  });
+
   group('液晶OCRの応答', () => {
     check('JSONを読み取る', () => {
       const r = W.parseOcrResponse('{"reading":"1.055","distance":"12.53","note":""}');
