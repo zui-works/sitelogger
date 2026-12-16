@@ -270,7 +270,9 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
 .mic-active{color:#E24B4A!important;opacity:1!important;}
 /* ===== キーボードアクセサリバー ===== */
 #kb-bar{display:none;position:fixed;left:0;right:0;top:0;z-index:300;background:var(--color-background-primary);border-bottom:2px solid var(--color-border-secondary);box-shadow:0 2px 10px rgba(0,0,0,.10);padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top));flex-direction:row;align-items:center;gap:8px;}
-.kb-btn{padding:12px 16px;font-size:15px;min-height:44px;font-weight:500;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;background:none;color:var(--color-text-primary);white-space:nowrap;}
+/* 符号ボタンが増えて4つ並ぶため、横幅を少し詰める。
+   指で押せる高さ（44px）は保つ。 */
+.kb-btn{padding:12px 11px;font-size:14px;min-height:44px;font-weight:500;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;background:none;color:var(--color-text-primary);white-space:nowrap;}
 .kb-btn.p{background:var(--accent);color:#fff;border-color:var(--accent);}
 .kb-btn.rec{background:#E24B4A;color:#fff;border-color:#E24B4A;font-weight:700;}
 #kb-bar.recording{background:#FCEBEB;border-bottom:2px solid #E24B4A;}
@@ -484,13 +486,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <button type="button" onclick="setDisplay('accent','black')">黒</button>
       </div>
       <div class="dsp-note">画面の色だけが変わります。PDFやCSVの出力は変わりません。</div>
-      <div class="dsp-label" style="margin-top:14px;">音声入力</div>
-      <label style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:var(--color-background-secondary);border-radius:var(--border-radius-md);cursor:pointer;">
-        <input type="checkbox" id="dsp-cellvoice" onchange="setCellVoice(this.checked)" style="width:20px;height:20px;flex:none;margin-top:1px;">
-        <span style="font-size:13px;line-height:1.5;">セルを直接読み上げられるようにする<br>
-          <span style="font-size:11px;color:var(--color-text-secondary);">観測値のセルをタップしたときに、🎤 の付いた文字キーボードが出ます。セルの上で直接読み上げられます。<b>オフにすると数字キーパッドに戻ります</b>（手打ちが多い方はオフが楽です）。</span>
-        </span>
-      </label>
+
     </div>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);" onclick="resetDisplay()">既定に戻す</button>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="showVoiceDiag()">🎤 音声入力の診断</button>
@@ -810,7 +806,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       </div>
       <div class="tbl-hint" id="tbl-hint" style="display:none;">← 横になぞると残りの列が出ます →</div>
       <button class="add-btn" onclick="addRow()">+ 測点を追加</button>
-      <div style="font-size:11px;color:var(--color-text-secondary);margin-top:6px;line-height:1.6;">入力欄をタップすると、画面上部に <strong>🎤 音声入力</strong>（測点名・作業名・現場メモにも対応）と <strong>📷 液晶OCR</strong> のボタンが出ます。<br>行の <strong>⋯</strong> から行の挿入・削除ができます。</div>
+      <div id="howto" style="font-size:11px;color:var(--color-text-secondary);margin-top:6px;line-height:1.7;"></div>
     </div>
     <div class="card">
       <span class="slabel">現場メモ</span>
@@ -1100,8 +1096,9 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
      入れ子を最小にして基準がずれる余地をなくす。 -->
 <div id="kb-bar">
   <span id="kb-label" style="flex:1;font-size:13px;font-weight:600;color:var(--color-text-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+  <button class="kb-btn" id="kb-sign" onpointerdown="event.preventDefault()" onclick="kbFlipSign()" title="符号を変える（＋⇄−）" style="font-size:17px;font-weight:700;padding-left:14px;padding-right:14px;">±</button>
   <button class="kb-btn" id="kb-voice" onpointerdown="event.preventDefault()" onclick="kbVoice()">🎤 音声</button>
-  <button class="kb-btn" id="kb-ocr" onpointerdown="event.preventDefault()" onclick="kbOcr()">📷 OCR</button>
+  <button class="kb-btn" id="kb-ocr" onpointerdown="event.preventDefault()" onclick="kbOcr()">📷 液晶</button>
   <button class="kb-btn p" onclick="blurKb()">完了</button>
 </div>
 
@@ -1405,7 +1402,7 @@ function resetDisplay(){
 }
 function showDisplay(){
   applyDisplay(loadDisplay());
-  try{ showBuild(); showCellVoice(); }catch(e){}
+  try{ showBuild(); }catch(e){}
   document.getElementById('display-modal').style.display='flex';
 }
 function closeDisplay(){ document.getElementById('display-modal').style.display='none'; }
@@ -1681,16 +1678,12 @@ function selAll(el){
 // 全選択しただけでは 1.562 が 11.562 のように二重になる。
 // 最初から空なら、何が起きても読み上げた値だけが残る。
 // 何も入れずに離れたときは元の値に戻す。
+// セルに入ったら全体を選択して、すぐ書き直せるようにする。
+// type="number" では、読み上げた文字が数値として読めない場合は端末側で
+// 捨てられるため、以前のように欄を空にしておく必要がない。
 function prepCell(el){
   if(!el)return;
-  if(!cellVoice()){ el.select(); return; }
-  const cur=el.value;
-  if(cur!==''){
-    el.dataset.prev=cur;
-    el.dataset.ph=el.getAttribute('placeholder')||'';
-    el.setAttribute('placeholder',cur);
-    el.value='';
-  }
+  try{ el.select(); }catch(e){}
 }
 // セルから離れたときの整え。
 // すぐに整えてはいけない。iPhoneの音声入力は、欄から離れたあとに
@@ -2813,7 +2806,7 @@ function renderTblNow(){
         <div style="display:flex;align-items:center;gap:2px;">
           <input class="pi" id="pi-${r.id}" type="text" value="${esc(r.point)}" placeholder="BM.1"
             onfocus="selAll(this);focusPi(${i},${r.id})"
-            onblur="scheduleKbHide()"
+            onblur="commitPoint(this,${i});scheduleKbHide()"
             oninput="getCurRows()[${i}].point=this.value;markDirty()"
             onkeydown="if(event.key==='Enter'){blurKb();this.blur();}">
           ${remeasBadge}
@@ -2895,9 +2888,10 @@ function focusNi(idx,field,rid){
   const lbs={bs:'後視 BS',fs:'前視 FS',is_:'中間視 IS'};
   const r=getCurRows()[idx];
   document.getElementById('kb-label').textContent=(r&&r.point||'測点')+' — '+(lbs[field]||'');
-  // 数値セルでは音声・OCRの両方が使える
+  // 数値セルでは音声・OCR・符号のすべてが使える
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='';
+  showSignBtn(true);
   showKbBar();
 }
 
@@ -2913,6 +2907,7 @@ function focusDist(idx,field,rid){
   document.getElementById('kb-label').textContent=(r&&r.point||'測点')+' — '+lb;
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='none';
+  showSignBtn(false);   // 距離に負の値は無い
   showKbBar();
 }
 
@@ -2926,6 +2921,7 @@ function focusPi(idx,rid){
   document.getElementById('kb-label').textContent=(r&&r.point||'測点')+' — 測点名';
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='none';
+  showSignBtn(false);
   showKbBar();
 }
 
@@ -2938,7 +2934,34 @@ function focusField(id,mode,label){
   document.getElementById('kb-label').textContent=label;
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='none';
+  showSignBtn(mode==='number');
   showKbBar();
+}
+
+// バーの「± 符号」：いま入力しているセルの値の符号を入れ替える。
+// 逆さ標尺のマイナス読みは頻繁に出るが、キーボードの「−」は
+// 日本語キーボードだとフリックの奥にあって現場では押しにくい。
+function kbFlipSign(){
+  if(!activeKb)return;
+  let el=null,idx=null,field=null;
+  if(activeKb.kind==='field'){ el=document.getElementById(activeKb.id); }
+  else if(activeKb.field==='point'){ return; }   // 測点名には符号が無い
+  else{
+    idx=activeKb.idx; field=activeKb.field;
+    el=document.getElementById((field==='distBs'||field==='distFs')
+      ? 'di-'+activeKb.rid+'-'+field : 'ni-'+activeKb.rid+'-'+field);
+  }
+  if(!el)return;
+  const n=parseFloat(el.value);
+  if(isNaN(n))return;
+  const v=(-n).toFixed(3);
+  el.value=v;
+  if(idx!==null)updateField(idx,field,v);
+  else el.dispatchEvent(new Event('input',{bubbles:true}));
+}
+function showSignBtn(on){
+  const b=document.getElementById('kb-sign');
+  if(b)b.style.display=on?'':'none';
 }
 
 // バーの🎤：フォーカス中のセルに応じて音声入力を開始
@@ -2999,32 +3022,20 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-16b';
-// セルを直接読み上げられるようにするか。
-// 数字キーパッドには🎤が無いので、オンのときは観測値のセルを
-// 文字キーボード（🎤つき）が出る種類に変える。
-// そのぶん手打ちのときはテンキーでなくなるので、切り替えられるようにしておく。
-function cellVoice(){
-  try{
-    const v=localStorage.getItem('suijun_cell_voice');
-    if(v==='1')return true;
-    if(v==='0')return false;
-  }catch(e){}
-  return isIOS();     // iPhoneは既定でオン（ブラウザの音声認識が使えないため）
-}
-function setCellVoice(on){
-  try{ localStorage.setItem('suijun_cell_voice',on?'1':'0'); }catch(e){}
-  const cb=document.getElementById('dsp-cellvoice');
-  if(cb)cb.checked=on;
-  // キーボードの種類が変わるので、ここだけは待たずに描き直す
-  try{ _settleUntil=0; _pendingRender=false; renderTblNow(); }catch(e){}
-}
-// セルの入力欄の種類。文字キーボードを出すときは type=number が使えない。
+const APP_BUILD='2026-12-16c';
+// 数値セルの入力欄の種類。
+// iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
+//   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）
+//   type="text"       … 文字キーボード。🎤はあるが「あいう」で開くことがある
+//   type="number"     … 文字キーボードだが「123」の面で開く。🎤も「−」もある
+// 事業損失の調査では逆さ標尺のマイナス読みが頻繁に出るので、
+// 「−」が打てない10キーは使えない。type="number" を使う。
 function cellInputAttrs(){
-  return cellVoice()
-    ? 'type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"'
-    : 'type="number" step="0.001"';
+  return 'type="number" step="0.001"';
 }
+// 以前あった「セルを直接読み上げる」設定は、type="number" でも🎤が出るため不要になった。
+function cellVoice(){ return true; }
+function setCellVoice(){}
 // 読み上げ・手打ちのどちらで入ってきた値も、ここで数値に直す。
 // 「マイナス0.458」「2点756」のような言い方もそのまま受け取れる。
 function normCellValue(raw){
@@ -3139,9 +3150,32 @@ function renderVoiceDiag(){
     });
   }
 }
-function showCellVoice(){
-  const cb=document.getElementById('dsp-cellvoice');
-  if(cb)cb.checked=cellVoice();
+// iPhoneではキーボードの🎤で読み上げるため、上のバーの音声ボタンは予備。
+// 場所を取らないよう印だけにして、測点名などの長い表示を優先する。
+function slimKbBar(){
+  if(!isIOS())return;
+  const v=document.getElementById('kb-voice');
+  if(v){ v.textContent='🎤'; v.setAttribute('title','音声入力（予備）'); v.style.fontSize='17px'; }
+}
+
+// 操作方法の案内。音声の入れ方が端末で違うので、使っている端末の手順だけ出す。
+function renderHowTo(){
+  const el=document.getElementById('howto');
+  if(!el)return;
+  const common='行の <strong>⋯</strong> から行の挿入・削除ができます。';
+  if(isIOS()){
+    el.innerHTML=
+      '<strong>音声で入れる</strong>：セルをタップ → キーボード右下の <strong>🎤</strong> を押して読み上げ。<br>'+
+      '<strong>マイナスの値</strong>：数字を入れてから、画面上部の <strong>±</strong> を押します。<br>'+
+      '<strong>液晶から読み取る</strong>：画面上部の <strong>📷 液晶</strong>。<br>'+
+      '<span style="color:var(--color-text-secondary);">※ 上部の <strong>🎤 音声</strong> は、キーボードの🎤が出ないときの予備です。</span><br>'+common;
+  }else{
+    el.innerHTML=
+      '<strong>音声で入れる</strong>：セルをタップ → 画面上部の <strong>🎤 音声</strong> を押して読み上げ。'+
+      '「マイナス1.234」のような言い方もそのまま入ります。<br>'+
+      '<strong>マイナスの値</strong>：読み上げるか、画面上部の <strong>±</strong> を押します。<br>'+
+      '<strong>液晶から読み取る</strong>：画面上部の <strong>📷 液晶</strong>。<br>'+common;
+  }
 }
 function showBuild(){
   const el=document.getElementById('dsp-build');
@@ -3441,6 +3475,31 @@ function runVoice(onText,retry){
 }
 
 // 測点名の読み上げを表記に整える（No. / BM / KP / IP など）
+// セルに直接打った・読み上げた測点名を整える。
+// 読み上げ専用の normalizePointName は「の」を「-」に変えたり空白を詰めたりするが、
+// 手で打った名前（「のり面」など）まで変わってしまうので、
+// セルではそこまでやらず、言い方の置き換えと全角→半角だけにする。
+function normalizePointText(t){
+  let v=String(t==null?'':t).trim();
+  if(v==='')return '';
+  v=v.replace(/ナンバー/g,'No.').replace(/なんばー/g,'No.').replace(/番号/g,'No.')
+     .replace(/ビーエム/g,'BM').replace(/びーえむ/g,'BM').replace(/ベンチマーク/g,'BM')
+     .replace(/ティーピー/g,'TP').replace(/てぃーぴー/g,'TP')
+     .replace(/アイピー/g,'IP').replace(/あいぴー/g,'IP')
+     .replace(/ケイピー/g,'KP').replace(/けいぴー/g,'KP');
+  v=v.replace(/[Ａ-Ｚａ-ｚ０-９．]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0));
+  // 「No. 1」「No .1」のような揺れを詰める
+  v=v.replace(/No\.\s*/gi,'No.');
+  return v;
+}
+function commitPoint(el,idx){
+  if(!el)return;
+  const v=normalizePointText(el.value);
+  if(v!==el.value)el.value=v;
+  const arr=getCurRows();
+  if(arr[idx]){ arr[idx].point=v; markDirty(); }
+}
+
 function normalizePointName(t){
   t=t.trim()
      .replace(/ナンバー/g,'No.').replace(/番号/g,'No.')
@@ -3721,16 +3780,17 @@ function voiceToNum(t){
   // 以前はダッシュ類（長音「ー」を含む）を文中どこでも '-' に置き換えていたが、
   // 日本語の音声認識は語中に長音を返すことが多く、「ー1.234」のような返しで
   // 正の値が負に化けるおそれがあった。先頭の記号と明示の言葉だけを符号とみなす。
+  // 「マイナス」は端末によって「マイナー」「まいな」「ﾏｲﾅｽ」などに化ける。
+  // 似た言い方はまとめて符号として拾う（数値を扱う欄なので、
+  // これらの言葉が本来の意味で混ざることはない）。
+  const MINUS_WORDS=/(まいなす|まいなー|まいな|マイナス|マイナー|マイナ|ﾏｲﾅｽ|ﾏｲﾅｰ|ﾏｲﾅ|minus|負の|負)/i;
   let neg=false;
-  if(/^(まいなす|マイナス|マイナ|minus)/i.test(t)){
+  if(MINUS_WORDS.test(t)){
     neg=true;
-    t=t.replace(/^(まいなす|マイナス|マイナ|minus)/i,'');
+    t=t.replace(new RegExp(MINUS_WORDS.source,'gi'),' ');
   }else if(/^[-−‐‑‒–—ー－]/.test(t)){
     neg=true;
     t=t.replace(/^[-−‐‑‒–—ー－]+/,'');
-  }else if(/(まいなす|マイナス|minus)/i.test(t)){
-    // 「後視 マイナス1.234」のように途中に入る言い方も拾う
-    neg=true;
   }
   // 残ったダッシュ・長音は符号ではないので、数値の読み取りから外す
   t=t.replace(/[-−‐‑‒–—ー－]/g,' ');
@@ -5624,6 +5684,8 @@ try{ initObsScrollUI(); }catch(e){}
 document.addEventListener('focusout',()=>{ setTimeout(()=>{ try{ flushPendingRender(); }catch(e){} },800); });
 // 文字サイズボタンの初期表示
 try{ markTxSizeButtons(); }catch(e){}
+// 操作方法の案内（端末ごと）
+try{ renderHowTo(); slimKbBar(); }catch(e){}
 </script>
 
 <!-- 診断パネル：URLの末尾に #debug を付けたときだけ表示する。
