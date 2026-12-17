@@ -730,6 +730,59 @@ function defineTests(){
       ev("setDir('out')");
     });
 
+    check('「測点名の候補を出す」で観測値が消えない', () => {
+      // 以前はここで復路の行を作り直していたため、入力済みの観測値が全部消えた
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,'No.1','1.200','0.800'), mk(3,'BM2','','1.100')]));
+      ev("rowsReturn=" + JSON.stringify([mk(1,'BM2','1.111',''), mk(2,'No.1','2.222','3.333'), mk(3,'BM1','','4.444')]));
+      ev("setDir('ret')");
+      const before = ev("rowsReturn.map(r=>r.point+':'+r.bs+'/'+r.fs).join(' ')");
+      ev("importReturnPoints('suggest')");
+      eq(ev("rowsReturn.map(r=>r.point+':'+r.bs+'/'+r.fs).join(' ')"), before, '中身はそのまま');
+      ev("setDir('out')");
+    });
+
+    check('観測値があるときの入れ直しは確認を取る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,'BM2','','1.100')]));
+      ev("rowsReturn=" + JSON.stringify([mk(1,'BM2','1.111',''), mk(2,'BM1','','4.444')]));
+      ev("setDir('ret')");
+      const realConfirm = W.confirm;
+      let asked = 0;
+      try{
+        // 断ったら何も変わらない
+        W.confirm = () => { asked++; return false; };
+        ev("pickRetDir('same')");
+        ev("importByRetDir()");
+        eq(asked, 1, '確認した回数');
+        eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM2>BM1', '断ったら測点名は変わらない');
+        // 承諾したら入れ替わるが、観測値は残る
+        W.confirm = () => { asked++; return true; };
+        ev("importByRetDir()");
+        eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM1>BM2', '測点名が入れ替わる');
+        eq(ev("rowsReturn.map(r=>r.bs+'/'+r.fs).join(' ')"), '1.111/ /4.444', '観測値は残る');
+      } finally { W.confirm = realConfirm; ev("setDir('out')"); }
+    });
+
+    check('復路が空なら確認なしで入る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,'BM2','','1.100')]));
+      ev("rowsReturn=[]");
+      ev("setDir('ret')");
+      const realConfirm = W.confirm;
+      let asked = 0;
+      try{
+        W.confirm = () => { asked++; return true; };
+        ev("pickRetDir('same')");
+        ev("importByRetDir()");
+        eq(asked, 0, '確認は出ない');
+        eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM1>BM2', '測点名が入る');
+      } finally { W.confirm = realConfirm; ev("setDir('out')"); }
+    });
+
     check('選んだ向きの並びで測点名が入る', () => {
       ev("openRoute(routes[0].id)");
       const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
@@ -1240,7 +1293,12 @@ function defineTests(){
     check('測点を同順でインポートすると向きも同順になる', () => {
       setup('rev');
       ev("viewMode='ret'");
-      ev("importReturnPoints('same')");
+      // 観測値が入っているので確認が出る。承諾した場合を見る。
+      const realConfirm = W.confirm;
+      try{
+        W.confirm = () => true;
+        ev("importReturnPoints('same')");
+      } finally { W.confirm = realConfirm; }
       eq(W.document.getElementById('ret-dir').value, 'same', '復路の向き');
     });
 
