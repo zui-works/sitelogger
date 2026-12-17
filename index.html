@@ -764,39 +764,28 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <button class="dir-btn active" id="dir-out" onclick="setDir('out')">↗ 往路</button>
         <button class="dir-btn" id="dir-ret" onclick="setDir('ret')">↙ 復路</button>
         <span id="dir-hint" style="font-size:11px;color:var(--color-text-secondary);flex:1;"></span>
-        <button id="ret-reimport-btn" onclick="showRetImportBar()" style="display:none;font-size:11px;padding:3px 10px;border:0.5px solid var(--color-border-secondary);border-radius:20px;cursor:pointer;background:none;color:var(--color-text-secondary);">↩ 測点再インポート</button>
       </div>
-      <!-- 復路の種類 -->
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 10px;">
-        <label for="ret-dir" style="font-size:11px;color:var(--color-text-secondary);white-space:nowrap;">復路の向き</label>
-        <select id="ret-dir" onchange="onRetDirChange()" style="font-size:12px;padding:4px 8px;">
+      <!-- 復路の作り方：向きの選択と測点名の取り込みを1か所にまとめる。
+           以前は「復路の向き」の3択と「測点再インポート」の中の3択が別々にあり、
+           同じことを2か所で選ぶ形になっていて分かりにくかった。 -->
+      <div id="ret-panel" style="display:none;background:var(--color-background-secondary);border-radius:var(--border-radius-md);padding:10px 12px;margin-bottom:10px;">
+        <div style="font-size:11px;font-weight:600;color:var(--color-text-secondary);margin-bottom:6px;">復路の向き</div>
+        <div class="dsp-row" id="ret-dir-row">
+          <button type="button" onclick="pickRetDir('rev')">↩ 逆順</button>
+          <button type="button" onclick="pickRetDir('same')">↻ 同順</button>
+          <button type="button" onclick="pickRetDir('loop')">⟳ ループ</button>
+        </div>
+        <div id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);margin-top:7px;line-height:1.6;"></div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:9px;">
+          <button type="button" id="ret-import-btn" onclick="importByRetDir()" style="font-size:12px;font-weight:600;padding:8px 14px;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;background:var(--color-background-primary);color:var(--accent);font-family:inherit;">往路の測点名を入れる</button>
+          <button type="button" onclick="importReturnPoints('suggest')" style="font-size:11px;border:none;background:none;color:var(--accent-ink);text-decoration:underline;cursor:pointer;padding:4px 0;font-family:inherit;">名前だけ候補で出す（順序は自分で）</button>
+        </div>
+        <!-- 計算に使う値の置き場。表示はボタンで行う。 -->
+        <select id="ret-dir" onchange="onRetDirChange()" style="display:none;">
           <option value="rev">↩ 逆順　BM2→…→BM1（通常の往復観測）</option>
           <option value="same">↻ 同順　BM1→…→BM2（同じ向きで再測）</option>
           <option value="loop">⟳ ループ　BM1→…→BM1（一周してBMに戻る）</option>
         </select>
-        <span id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);flex:1;min-width:140px;"></span>
-      </div>
-      <!-- 復路インポートバナー -->
-      <div id="ret-import-bar" style="display:none;background:#EEF4FF;border-radius:var(--border-radius-md);padding:10px 12px;margin-bottom:10px;">
-        <div style="font-size:12px;font-weight:500;color:#1a3da8;margin-bottom:4px;">往路の測点名をインポート</div>
-        <div style="font-size:11px;color:var(--accent-ink);margin-bottom:8px;">インポート後に測点名は自由に編集できます（TP位置変更など）</div>
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <button onclick="importReturnPoints('reverse')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;color:var(--accent);">
-            ↩ 逆順（BM2→…→BM1）　通常の往復観測
-          </button>
-          <button onclick="importReturnPoints('same')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;color:var(--accent);">
-            ↻ 同順（BM1→…→BM2）　同じ向きで再測
-          </button>
-          <button onclick="importReturnPoints('loop')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;color:var(--accent);">
-            ⟳ ループ（BM1→…→BM1）　一周してBMに戻る
-          </button>
-          <button onclick="importReturnPoints('suggest')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;color:var(--color-text-primary);">
-            ✏️ 測点名を候補として表示　順序を自分で決める
-          </button>
-          <button onclick="document.getElementById('ret-import-bar').style.display='none'" style="padding:5px;font-size:11px;border:none;cursor:pointer;background:none;color:var(--color-text-secondary);text-align:left;">
-            閉じる
-          </button>
-        </div>
       </div>
       <div class="tbl-wrap">
         <table class="otbl">
@@ -1766,31 +1755,21 @@ function setDir(d){
   document.getElementById('dir-out').classList.toggle('active',d==='out');
   document.getElementById('dir-ret').classList.toggle('active',d==='ret');
   document.getElementById('dir-hint').textContent=d==='ret'?'終点BM→起点BMへ':'起点BM→終点BMへ';
-  const bar=document.getElementById('ret-import-bar');
-  const btn=document.getElementById('ret-reimport-btn');
-  if(d==='ret'){
-    btn.style.display='block';
-    // 復路が空のときは自動でバナーを開く
-    const hasOutPts=rows.some(r=>r.point);
-    const retEmpty=rowsReturn.every(r=>r.bs===''&&r.fs===''&&r.is_===''&&!r.point);
-    if(hasOutPts&&retEmpty) bar.style.display='block';
-    else bar.style.display='none';
-  } else {
-    btn.style.display='none';
-    bar.style.display='none';
-  }
+  const panel=document.getElementById('ret-panel');
+  if(panel)panel.style.display=(d==='ret')?'':'none';
+  if(d==='ret')refreshRetPanel();
   renderTbl();
 }
 
 function showRetImportBar(){
-  document.getElementById('ret-import-bar').style.display='block';
+  const p=document.getElementById('ret-panel');
+  if(p)p.style.display='';
 }
 
 // 往路の測点名を復路にインポート
 function importReturnPoints(mode){
   const pts=rows.map(r=>r.point).filter(p=>p);
   if(pts.length===0){
-    document.getElementById('ret-import-bar').style.display='none';
     return;
   }
 
@@ -1824,6 +1803,7 @@ function importReturnPoints(mode){
     }
     // 測点名datalistを往路の全測点で更新（renderTbl内のpi inputのlistに流用）
     markDirty();renderTbl();
+    try{ refreshRetPanel(); }catch(e){}
     // 各測点入力にdatalistをセット
     setTimeout(()=>{
       const inputs=document.querySelectorAll('#obs-tb .pi');
@@ -1835,11 +1815,9 @@ function importReturnPoints(mode){
       if(!dl){dl=document.createElement('datalist');dl.id='out-pts-dl';document.body.appendChild(dl);}
       dl.innerHTML=uniq.map(p=>`<option value="${esc(p)}">`).join('');
     },50);
-    document.getElementById('ret-import-bar').style.display='none';
     return;
   }
 
-  document.getElementById('ret-import-bar').style.display='none';
 }
 
 function applyReturnPoints(pts){
@@ -3032,7 +3010,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-17c';
+const APP_BUILD='2026-12-17d';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）
@@ -3156,7 +3134,7 @@ function renderVoiceDiag(){
   if(row){
     const m=voiceMode();
     Array.prototype.forEach.call(row.querySelectorAll('button'),function(b,i){
-      b.classList.toggle('active',VOICE_MODES[i]===m);
+      b.classList.toggle('on',VOICE_MODES[i]===m);   // .dsp-row の選択中は 'on'
     });
   }
 }
@@ -5227,12 +5205,50 @@ function onJsTypeChange(){
   runChecks();
 }
 
+// 復路パネルの表示を今の状態に合わせる
+function refreshRetPanel(){
+  markRetDirButtons();
+  updateRetDirNote();
+  const hasOutPts=rows.some(r=>r.point);
+  const retEmpty=rowsReturn.every(r=>r.bs===''&&r.fs===''&&r.is_===''&&!r.point);
+  const ib=document.getElementById('ret-import-btn');
+  if(ib){
+    ib.style.display=hasOutPts?'':'none';
+    ib.textContent=retEmpty?'往路の測点名を入れる':'往路の測点名を入れ直す';
+  }
+}
+
+// 向きのボタン（計算に使う値は #ret-dir に入れる）
+function pickRetDir(v){
+  const el=document.getElementById('ret-dir');
+  if(!el)return;
+  if(el.value!==v){ el.value=v; onRetDirChange(); }
+  markRetDirButtons();
+}
+function markRetDirButtons(){
+
+  const row=document.getElementById('ret-dir-row');
+  if(!row)return;
+  const v=getRetDir();
+  const order=['rev','same','loop'];
+  Array.prototype.forEach.call(row.querySelectorAll('button'),function(b,i){
+    b.classList.toggle('on',order[i]===v);   // .dsp-row の選択中は 'on'
+  });
+}
+// いま選んでいる向きの並びで、往路の測点名を取り込む
+function importByRetDir(){
+  const v=getRetDir();
+  importReturnPoints(v==='rev'?'reverse':v);
+  refreshRetPanel();
+}
+
 function updateRetDirNote(){
   const hint=document.getElementById('ret-dir-note');
   if(hint)hint.textContent=RET_DIR_NOTE[getRetDir()]||'';
 }
 function onRetDirChange(){
   updateRetDirNote();
+  markRetDirButtons();
   // 復路の向きと路線の形は1対1で対応する。
   // ループ＝出発点に戻る（環）／逆順・同順＝別のBMで終わる（既知点間）。
   // 2か所で別々に指定しないと正しくならない状態を無くすため、ここで合わせる。

@@ -714,6 +714,61 @@ function defineTests(){
       setType('known');
     });
 
+    check('向きの選択と測点名の取り込みが1か所にまとまっている', () => {
+      // 以前は「復路の向き」の3択と「測点再インポート」の中の3択が別々にあった
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      ev("rowsReturn=[]");
+      ev("setDir('out')");
+      eq(W.getComputedStyle(W.document.getElementById('ret-panel')).display, 'none', '往路では出ない');
+      ev("setDir('ret')");
+      ok(W.getComputedStyle(W.document.getElementById('ret-panel')).display !== 'none', '復路では出る');
+      eq(W.document.querySelectorAll('#ret-dir-row button').length, 3, '向きのボタンは3つ');
+      ok(!W.document.getElementById('ret-import-bar'), '古いインポートのバナーは無い');
+      ok(!W.document.getElementById('ret-reimport-btn'), '古い再インポートのボタンは無い');
+      ev("setDir('out')");
+    });
+
+    check('選んだ向きの並びで測点名が入る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      ev("rowsReturn=[]");
+      ev("setDir('ret')");
+      ev("pickRetDir('rev')");
+      ev("importByRetDir()");
+      eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM2>No.1>BM1', '逆順の並び');
+      ev("pickRetDir('same')");
+      ev("importByRetDir()");
+      eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM1>No.1>BM2', '同順の並び');
+      eq(ev("getRetDir()"), 'same', '向きも合っている');
+      ev("setDir('out')");
+    });
+
+    check('取り込みボタンの文字が状態で変わる', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'BM2','','1.1')]));
+      ev("rowsReturn=[]");
+      ev("setDir('ret')");
+      eq(W.document.getElementById('ret-import-btn').textContent, '往路の測点名を入れる', '復路が空のとき');
+      ev("pickRetDir('same')");
+      ev("importByRetDir()");
+      eq(W.document.getElementById('ret-import-btn').textContent, '往路の測点名を入れ直す', '入ったあと');
+      ev("setDir('out')");
+    });
+
+    check('選んだ向きのボタンに印が付く', () => {
+      ev("setDir('ret')");
+      const on = () => [...W.document.querySelectorAll('#ret-dir-row button.on')].map(b => b.textContent.trim());
+      ev("pickRetDir('rev')");  eq(on().length, 1, '逆順で1つだけ');
+      ok(on()[0].indexOf('逆順') >= 0, '逆順に印：' + on()[0]);
+      ev("pickRetDir('loop')"); ok(on()[0].indexOf('ループ') >= 0, 'ループに印：' + on()[0]);
+      ev("pickRetDir('same')"); ok(on()[0].indexOf('同順') >= 0, '同順に印：' + on()[0]);
+      ev("setDir('out')");
+    });
+
     check('復路の選択肢が3種類ある', () => {
       const opts = [...W.document.getElementById('ret-dir').options];
       eq(opts.map(o => o.value).join(','), 'rev,same,loop', '選択肢');
