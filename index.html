@@ -778,7 +778,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <div id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);margin-top:7px;line-height:1.6;"></div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:9px;">
           <button type="button" id="ret-import-btn" onclick="importByRetDir()" style="font-size:12px;font-weight:600;padding:8px 14px;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;background:var(--color-background-primary);color:var(--accent);font-family:inherit;">往路の測点名を入れる</button>
-          <button type="button" onclick="importReturnPoints('suggest')" style="font-size:11px;border:none;background:none;color:var(--accent-ink);text-decoration:underline;cursor:pointer;padding:4px 0;font-family:inherit;">測点名の候補を出す（順序は自分で入れる）</button>
+          <span style="font-size:11px;color:var(--color-text-secondary);">順序を自分で決めるときは、測点セルをタップすると往路の測点名が候補で出ます。</span>
         </div>
         <!-- 計算に使う値の置き場。表示はボタンで行う。 -->
         <select id="ret-dir" onchange="onRetDirChange()" style="display:none;">
@@ -1781,7 +1781,7 @@ function importReturnPoints(mode){
   };
   // 観測値が入っている復路の測点名を入れ替えると、どの値がどの点のものか
   // 分からなくなる。消しはしないが、断ってから行う。
-  if(mode!=='suggest'&&rowsReturn.some(r=>r.bs!==''||r.fs!==''||r.is_!=='')){
+  if(rowsReturn.some(r=>r.bs!==''||r.fs!==''||r.is_!=='')){
     if(!confirm('復路の測点名を入れ直します。\n観測値は消えませんが、どの行がどの測点かが変わります。\n\n続けますか？'))return;
   }
 
@@ -1798,30 +1798,6 @@ function importReturnPoints(mode){
     // ループ：BM1→...→BM1（往路と同じ並び。一周して出発点に戻る）
     setRetDir('loop');
     applyReturnPoints([...pts]);
-  } else if(mode==='suggest'){
-    // 候補表示モード：測点名の候補（datalist）を出すだけ。
-    //
-    // 以前はここで復路の行を作り直していたため、
-    // 入力済みの観測値が一瞬で全部消えていた（利用者からの報告で判明）。
-    // 入っているものには一切触れず、足りない行だけ足す。
-    const uniq=[...new Set(pts)];
-    while(rowsReturn.length<pts.length){
-      rowsReturn.push({id:rowIdRet++,point:'',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
-    }
-    markDirty();renderTbl();
-    try{ refreshRetPanel(); }catch(e){}
-    // 各測点入力にdatalistをセット
-    setTimeout(()=>{
-      const inputs=document.querySelectorAll('#obs-tb .pi');
-      inputs.forEach(inp=>{
-        inp.setAttribute('list','out-pts-dl');
-      });
-      // datalistを生成
-      let dl=document.getElementById('out-pts-dl');
-      if(!dl){dl=document.createElement('datalist');dl.id='out-pts-dl';document.body.appendChild(dl);}
-      dl.innerHTML=uniq.map(p=>`<option value="${esc(p)}">`).join('');
-    },50);
-    return;
   }
 
 }
@@ -2740,8 +2716,20 @@ function flushPendingRender(){
   _pendingRender=false;
   renderTblNow();
 }
+// 復路の測点名セルに出す候補（往路で使った測点名）。
+// 以前は「候補を出す」ボタンを押したときだけ用意していて、しかもその処理が
+// 復路の行を作り直していたため、入力済みの観測値が消えていた。
+// 候補を出すのに行を触る必要はないので、常に用意しておく。
+function updateOutPointsDatalist(){
+  let dl=document.getElementById('out-pts-dl');
+  if(!dl){dl=document.createElement('datalist');dl.id='out-pts-dl';document.body.appendChild(dl);}
+  const uniq=[...new Set(rows.map(r=>r.point).filter(p=>p))];
+  dl.innerHTML=uniq.map(p=>`<option value="${esc(p)}">`).join('');
+}
+
 function renderTblNow(){
   const tb=document.getElementById('obs-tb');tb.innerHTML='';
+  if(viewMode==='ret'){ try{ updateOutPointsDatalist(); }catch(e){} }
   const arr=getCurRows(),isRet=viewMode==='ret';
   const K=parseFloat(document.getElementById('k-corr').value)||0,kM=K/1000;
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
@@ -2798,7 +2786,7 @@ function renderTblNow(){
     tr.innerHTML=`
       <td style="vertical-align:top;min-width:90px;">
         <div style="display:flex;align-items:center;gap:2px;">
-          <input class="pi" id="pi-${r.id}" type="text" value="${esc(r.point)}" placeholder="BM.1"
+          <input class="pi" id="pi-${r.id}" type="text" value="${esc(r.point)}" placeholder="BM.1" ${isRet?'list="out-pts-dl"':''}
             onfocus="selAll(this);focusPi(${i},${r.id})"
             onblur="commitPoint(this,${i});scheduleKbHide()"
             oninput="getCurRows()[${i}].point=this.value;markDirty()"
@@ -3016,7 +3004,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-17e';
+const APP_BUILD='2026-12-17f';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）

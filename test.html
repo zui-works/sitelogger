@@ -730,16 +730,40 @@ function defineTests(){
       ev("setDir('out')");
     });
 
-    check('「測点名の候補を出す」で観測値が消えない', () => {
-      // 以前はここで復路の行を作り直していたため、入力済みの観測値が全部消えた
+    check('測点セルに往路の測点名が候補で出る', () => {
+      // 以前は「候補を出す」ボタンがあり、その処理が復路の行を作り直していたため
+      // 入力済みの観測値が全部消えていた。ボタンは無くし、候補は常に出す。
       ev("openRoute(routes[0].id)");
       const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
       ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,'No.1','1.200','0.800'), mk(3,'BM2','','1.100')]));
       ev("rowsReturn=" + JSON.stringify([mk(1,'BM2','1.111',''), mk(2,'No.1','2.222','3.333'), mk(3,'BM1','','4.444')]));
       ev("setDir('ret')");
+      const pi = W.document.querySelector('#obs-tb input.pi');
+      eq(pi.getAttribute('list'), 'out-pts-dl', '復路では候補が付く');
+      const cand = [...W.document.querySelectorAll('#out-pts-dl option')].map(o => o.value);
+      eq(cand.join(','), 'BM1,No.1,BM2', '往路の測点名が候補になる');
+      ev("setDir('out')");
+      eq(W.document.querySelector('#obs-tb input.pi').getAttribute('list'), null, '往路では付かない');
+    });
+
+    check('候補を出すボタンそのものが無い', () => {
+      ev("setDir('ret')");
+      ok(!W.document.querySelector('#ret-panel button[onclick*=suggest]'), '押して消える経路が存在しない');
+      ev("setDir('out')");
+    });
+
+    check('向きのボタンは観測値にも測点名にも触れない', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,'BM2','','1.100')]));
+      ev("rowsReturn=" + JSON.stringify([mk(1,'BM2','1.111',''), mk(2,'BM1','','4.444')]));
+      ev("setDir('ret')");
       const before = ev("rowsReturn.map(r=>r.point+':'+r.bs+'/'+r.fs).join(' ')");
-      ev("importReturnPoints('suggest')");
-      eq(ev("rowsReturn.map(r=>r.point+':'+r.bs+'/'+r.fs).join(' ')"), before, '中身はそのまま');
+      ev("pickRetDir('rev')");
+      ev("pickRetDir('same')");
+      ev("pickRetDir('loop')");
+      ev("pickRetDir('rev')");
+      eq(ev("rowsReturn.map(r=>r.point+':'+r.bs+'/'+r.fs).join(' ')"), before, '4回押してもそのまま');
       ev("setDir('out')");
     });
 
