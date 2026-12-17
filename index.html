@@ -269,7 +269,17 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
 /* マイク録音中 */
 .mic-active{color:#E24B4A!important;opacity:1!important;}
 /* ===== キーボードアクセサリバー ===== */
-#kb-bar{display:none;position:fixed;left:0;right:0;top:0;z-index:300;background:var(--color-background-primary);border-bottom:2px solid var(--color-border-secondary);box-shadow:0 2px 10px rgba(0,0,0,.10);padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top));flex-direction:row;align-items:center;gap:8px;}
+/* 上段：見出しとボタン／下段：測点名の候補。
+   候補はブラウザ標準の候補表示（datalist）に任せていたが、
+   iPhoneではまず出ないため、押せるボタンとして自前で並べる。 */
+#kb-bar{display:none;position:fixed;left:0;right:0;top:0;z-index:300;background:var(--color-background-primary);border-bottom:2px solid var(--color-border-secondary);box-shadow:0 2px 10px rgba(0,0,0,.10);padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top));flex-direction:column;align-items:stretch;gap:7px;}
+#kb-row1{display:flex;flex-direction:row;align-items:center;gap:8px;}
+/* 測点名の候補。画面上部に出すと気づかれないので、押したセルのすぐ下に出す。 */
+#pt-sug{display:none;position:fixed;z-index:310;flex-wrap:wrap;gap:5px;max-width:92vw;
+  background:var(--color-background-primary);border:1px solid var(--color-border-secondary);
+  border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:7px 8px;max-height:104px;overflow-y:auto;}
+#pt-sug button{font-size:13px;padding:7px 13px;border-radius:999px;border:0.5px solid var(--color-border-secondary);background:var(--color-background-secondary);color:var(--color-text-primary);font-family:inherit;cursor:pointer;white-space:nowrap;}
+#pt-sug button.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;}
 /* 符号ボタンが増えて4つ並ぶため、横幅を少し詰める。
    指で押せる高さ（44px）は保つ。 */
 .kb-btn{padding:12px 11px;font-size:14px;min-height:44px;font-weight:500;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;background:none;color:var(--color-text-primary);white-space:nowrap;}
@@ -777,8 +787,8 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         </div>
         <div id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);margin-top:7px;line-height:1.6;"></div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:9px;">
-          <button type="button" id="ret-import-btn" onclick="importByRetDir()" style="font-size:12px;font-weight:600;padding:8px 14px;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;background:var(--color-background-primary);color:var(--accent);font-family:inherit;">往路の測点名を入れる</button>
-          <span style="font-size:11px;color:var(--color-text-secondary);">順序を自分で決めるときは、測点セルをタップすると往路の測点名が候補で出ます。</span>
+          <button type="button" id="ret-clear-btn" onclick="clearReturnPointNames()" style="display:none;font-size:12px;padding:7px 13px;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;background:var(--color-background-primary);color:var(--color-text-primary);font-family:inherit;white-space:nowrap;">測点名を消す</button>
+          <span id="ret-import-hint" style="font-size:11px;color:var(--color-text-secondary);line-height:1.6;flex:1;min-width:140px;"></span>
         </div>
         <!-- 計算に使う値の置き場。表示はボタンで行う。 -->
         <select id="ret-dir" onchange="onRetDirChange()" style="display:none;">
@@ -1093,11 +1103,13 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
      position:fixed は祖先の transform / filter 等の影響を受けるため、
      入れ子を最小にして基準がずれる余地をなくす。 -->
 <div id="kb-bar">
+  <div id="kb-row1">
   <span id="kb-label" style="flex:1;font-size:13px;font-weight:600;color:var(--color-text-primary);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
   <button class="kb-btn" id="kb-sign" onpointerdown="event.preventDefault()" onclick="kbFlipSign()" title="符号を変える（＋⇄−）" style="font-size:17px;font-weight:700;padding-left:14px;padding-right:14px;">±</button>
   <button class="kb-btn" id="kb-voice" onpointerdown="event.preventDefault()" onclick="kbVoice()">🎤 音声</button>
   <button class="kb-btn" id="kb-ocr" onpointerdown="event.preventDefault()" onclick="kbOcr()">📷 液晶</button>
   <button class="kb-btn p" onclick="blurKb()">完了</button>
+  </div>
 </div>
 
 <!-- バックアップ・復元 -->
@@ -2716,20 +2728,8 @@ function flushPendingRender(){
   _pendingRender=false;
   renderTblNow();
 }
-// 復路の測点名セルに出す候補（往路で使った測点名）。
-// 以前は「候補を出す」ボタンを押したときだけ用意していて、しかもその処理が
-// 復路の行を作り直していたため、入力済みの観測値が消えていた。
-// 候補を出すのに行を触る必要はないので、常に用意しておく。
-function updateOutPointsDatalist(){
-  let dl=document.getElementById('out-pts-dl');
-  if(!dl){dl=document.createElement('datalist');dl.id='out-pts-dl';document.body.appendChild(dl);}
-  const uniq=[...new Set(rows.map(r=>r.point).filter(p=>p))];
-  dl.innerHTML=uniq.map(p=>`<option value="${esc(p)}">`).join('');
-}
-
 function renderTblNow(){
   const tb=document.getElementById('obs-tb');tb.innerHTML='';
-  if(viewMode==='ret'){ try{ updateOutPointsDatalist(); }catch(e){} }
   const arr=getCurRows(),isRet=viewMode==='ret';
   const K=parseFloat(document.getElementById('k-corr').value)||0,kM=K/1000;
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
@@ -2786,7 +2786,7 @@ function renderTblNow(){
     tr.innerHTML=`
       <td style="vertical-align:top;min-width:90px;">
         <div style="display:flex;align-items:center;gap:2px;">
-          <input class="pi" id="pi-${r.id}" type="text" value="${esc(r.point)}" placeholder="BM.1" ${isRet?'list="out-pts-dl"':''}
+          <input class="pi" id="pi-${r.id}" type="text" value="${esc(r.point)}" placeholder="BM.1"
             onfocus="selAll(this);focusPi(${i},${r.id})"
             onblur="commitPoint(this,${i});scheduleKbHide()"
             oninput="getCurRows()[${i}].point=this.value;markDirty()"
@@ -2844,6 +2844,7 @@ function showKbBar(){
 
 function hideKbBar(){
   clearTimeout(kbHideTimer);
+  try{ hidePointChips(); }catch(e){}
   const bar=document.getElementById('kb-bar');
   bar.classList.remove('open');
   bar.style.display='none';
@@ -2874,6 +2875,7 @@ function focusNi(idx,field,rid){
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='';
   showSignBtn(true);
+  hidePointChips();
   showKbBar();
 }
 
@@ -2890,7 +2892,57 @@ function focusDist(idx,field,rid){
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='none';
   showSignBtn(false);   // 距離に負の値は無い
+  hidePointChips();
   showKbBar();
+}
+
+// 測点名の候補。復路のときだけ、往路で使った名前を出す。
+// 画面上部のバーに出すと気づかれないので、押したセルのすぐ下に浮かせる。
+let _sugRid=null;
+function fillPointChips(current,rid){
+  const box=document.getElementById('pt-sug');
+  if(!box)return;
+  if(viewMode!=='ret'){ hidePointChips(); return; }
+  const uniq=[...new Set(rows.map(r=>r.point).filter(p=>p&&String(p).trim()))].slice(0,20);
+  if(uniq.length===0){ hidePointChips(); return; }
+  box.innerHTML=uniq.map(p=>`<button type="button" class="${p===current?'on':''}" onpointerdown="event.preventDefault()" onclick="pickPointName('${jsAttr(p)}')">${esc(p)}</button>`).join('');
+  _sugRid=(rid!==undefined)?rid:_sugRid;
+  box.style.display='flex';
+  positionPointChips();
+}
+function positionPointChips(){
+  const box=document.getElementById('pt-sug');
+  if(!box||box.style.display==='none'||_sugRid===null)return;
+  const el=document.getElementById('pi-'+_sugRid);
+  if(!el){ hidePointChips(); return; }
+  const r=el.getBoundingClientRect();
+  if(r.width===0&&r.height===0){ hidePointChips(); return; }
+  const w=box.offsetWidth||200, h=box.offsetHeight||44;
+  const vv=window.visualViewport;
+  const vh=vv?vv.height:window.innerHeight;
+  const vw=vv?vv.width:window.innerWidth;
+  // 下に入らなければ上に出す（キーボードで隠れないように）
+  let top=r.bottom+6;
+  if(top+h>vh-8)top=Math.max(6,r.top-h-6);
+  box.style.top=top+'px';
+  box.style.left=Math.max(6,Math.min(r.left,vw-w-6))+'px';
+}
+function hidePointChips(){
+  const box=document.getElementById('pt-sug');
+  if(box){box.style.display='none';box.innerHTML='';}
+  _sugRid=null;
+}
+function pickPointName(name){
+  if(!activeKb||activeKb.field!=='point')return;
+  const el=document.getElementById('pi-'+activeKb.rid);
+  const arr=getCurRows();
+  if(arr[activeKb.idx])arr[activeKb.idx].point=name;
+  if(el)el.value=name;
+  markDirty();
+  try{ updateCalcCells(); }catch(e){}
+  const lbl=document.getElementById('kb-label');
+  if(lbl)lbl.textContent=name+' — 測点名';
+  fillPointChips(name,activeKb.rid);
 }
 
 // 測点名セル用。液晶OCRは数値専用のためバーから隠す。
@@ -2904,7 +2956,9 @@ function focusPi(idx,rid){
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='none';
   showSignBtn(false);
+  fillPointChips(r&&r.point||'',rid);
   showKbBar();
+  setTimeout(positionPointChips,60);   // バーが出て位置が動いたあとに合わせ直す
 }
 
 // 表の外の入力欄（起点BM・作業名・現場メモ等）用。液晶OCRは標尺読み専用のため出さない。
@@ -2917,6 +2971,7 @@ function focusField(id,mode,label){
   document.getElementById('kb-voice').style.display='';
   document.getElementById('kb-ocr').style.display='none';
   showSignBtn(mode==='number');
+  hidePointChips();
   showKbBar();
 }
 
@@ -3004,7 +3059,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-17f';
+const APP_BUILD='2026-12-17k';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）
@@ -5205,11 +5260,45 @@ function refreshRetPanel(){
   updateRetDirNote();
   const hasOutPts=rows.some(r=>r.point);
   const retEmpty=rowsReturn.every(r=>r.bs===''&&r.fs===''&&r.is_===''&&!r.point);
-  const ib=document.getElementById('ret-import-btn');
-  if(ib){
-    ib.style.display=hasOutPts?'':'none';
-    ib.textContent=retEmpty?'往路の測点名を入れる':'往路の測点名を入れ直す';
+  const cb=document.getElementById('ret-clear-btn');
+  const hasNames=rowsReturn.some(r=>r.point);
+  if(cb)cb.style.display=hasNames?'':'none';
+  const hint=document.getElementById('ret-import-hint');
+  if(hint){
+    hint.textContent=returnNamesSafeToReplace()
+      ? '向きを選ぶと、測点名もその並びで入ります。'
+      : '測点名はこのままです（観測値が入っているため）。測点セルをタップすると往路の測点名が候補で出ます。';
   }
+}
+
+// 復路の測点名を、向きに合わせて入れ替えてよいか。
+// 観測値が1つでも入っていたら触らない（どの値がどの点か分からなくなるため）。
+// 手で打った名前も残す（往路に無い名前が1つでもあれば、自分で決めた並びとみなす）。
+function returnNamesSafeToReplace(){
+  if(rowsReturn.some(r=>r.bs!==''||r.fs!==''||r.is_!==''))return false;
+  const outNames=new Set(rows.map(r=>r.point).filter(p=>p));
+  return rowsReturn.every(r=>!r.point||outNames.has(r.point));
+}
+// 観測値がまだ無ければ、選んだ向きの並びで測点名を入れる
+function maybeFillReturnNames(){
+  const pts=rows.map(r=>r.point).filter(p=>p);
+  if(pts.length===0)return false;
+  if(!returnNamesSafeToReplace())return false;
+  const v=getRetDir();
+  applyReturnPoints(v==='rev'?[...pts].reverse():[...pts]);
+  return true;
+}
+
+// 復路の測点名だけを消す。観測値には触れない。
+// 向きのボタンを押し間違えたあと、自分で並べ直したいときに使う。
+function clearReturnPointNames(){
+  if(!rowsReturn.some(r=>r.point))return;
+  const hasVal=rowsReturn.some(r=>r.bs!==''||r.fs!==''||r.is_!=='');
+  if(!confirm('復路の測点名をすべて消します。\n'
+    +(hasVal?'観測値（BS・FS・IS）は消えません。\n':'')
+    +'\nよろしいですか？'))return;
+  rowsReturn.forEach(r=>{ r.point=''; });
+  markDirty();renderTbl();refreshRetPanel();
 }
 
 // 向きのボタン（計算に使う値は #ret-dir に入れる）
@@ -5218,6 +5307,9 @@ function pickRetDir(v){
   if(!el)return;
   if(el.value!==v){ el.value=v; onRetDirChange(); }
   markRetDirButtons();
+  // 計測がまだ空なら、測点名も選んだ向きの並びにそろえる
+  maybeFillReturnNames();
+  refreshRetPanel();
 }
 function markRetDirButtons(){
 
@@ -5858,6 +5950,13 @@ updateWorkerDatalist();
 try{ initObsScrollUI(); }catch(e){}
 // どのセルからも離れたら、溜めていた表の描き直しを流す
 document.addEventListener('focusout',()=>{ setTimeout(()=>{ try{ flushPendingRender(); }catch(e){} },800); });
+// 候補の位置を画面の動きに追従させる
+window.addEventListener('scroll',()=>{ try{ positionPointChips(); }catch(e){} },{passive:true});
+window.addEventListener('resize',()=>{ try{ positionPointChips(); }catch(e){} });
+if(window.visualViewport){
+  window.visualViewport.addEventListener('resize',()=>{ try{ positionPointChips(); }catch(e){} });
+  window.visualViewport.addEventListener('scroll',()=>{ try{ positionPointChips(); }catch(e){} });
+}
 // 文字サイズボタンの初期表示
 try{ markTxSizeButtons(); }catch(e){}
 // 操作方法の案内（端末ごと）
@@ -5868,6 +5967,8 @@ try{ renderHowTo(); applyHowToState(); slimKbBar(); }catch(e){}
      実機でのみ起きる position:fixed の不具合を数値で確認するためのもの。 -->
 <!-- 観測表の見出しを画面上部に追従させるための複製。中身はJSで作る。 -->
 <div id="obs-hd-float"><div id="obs-hd-scroll"><table class="otbl"><thead></thead></table></div></div>
+<!-- 測点名の候補。押した測点名セルのすぐ下（入らなければ上）に出す。 -->
+<div id="pt-sug"></div>
 <div id="dbg" style="display:none;position:fixed;left:6px;right:6px;bottom:6px;z-index:9999;
   background:rgba(20,20,22,.92);color:#8CE99A;font:11px/1.5 ui-monospace,monospace;
   padding:8px 10px;border-radius:8px;white-space:pre;pointer-events:none;"></div>

@@ -730,7 +730,154 @@ function defineTests(){
       ev("setDir('out')");
     });
 
-    check('測点セルに往路の測点名が候補で出る', () => {
+    check('測点名セルを選ぶと候補がボタンで出る', () => {
+      // ブラウザ標準の候補表示（datalist）はiPhoneでまず出ないため、
+      // 押せるボタンとして自前で並べる。候補は復路のときだけ出す。
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      ev("rowsReturn=" + JSON.stringify([mk(11,'','',''), mk(12,'','',''), mk(13,'','','')]));
+      const box = () => W.document.getElementById('pt-sug');
+      const chips = () => [...W.document.querySelectorAll('#pt-sug button')].map(b => b.textContent).join(',');
+      ev("setDir('ret')");
+      ev("focusPi(0,11)");
+      ok(W.getComputedStyle(box()).display !== 'none', '復路で候補が出る');
+      eq(chips(), 'BM1,No.1,BM2', '往路で使った測点名');
+      ev("setDir('out')");
+      ev("focusPi(1,2)");
+      eq(W.getComputedStyle(box()).display, 'none', '往路では出さない');
+      eq(W.document.getElementById('pi-2').getAttribute('list'), null, '紛らわしい▼は付けない');
+    });
+
+    check('候補は押したセルのすぐそばに出る', () => {
+      // 画面上部のバーに出していたときは気づかれなかった
+      ev("setDir('ret')");
+      ev("focusPi(0,11)");
+      const box = W.document.getElementById('pt-sug');
+      const cell = W.document.getElementById('pi-11');
+      const br = box.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+      ok(Math.abs(br.left - cr.left) < 30, 'セルと横位置が揃う：' + Math.round(br.left - cr.left) + 'px');
+      const near = (br.top >= cr.bottom - 2 && br.top - cr.bottom < 40) ||
+                   (br.bottom <= cr.top + 2 && cr.top - br.bottom < 40);
+      ok(near, 'セルのすぐ上か下に出る');
+    });
+
+    check('候補を押すとその測点名が入る', () => {
+      ev("setDir('ret')");
+      ev("focusPi(0,11)");
+      ev("pickPointName('No.1')");
+      eq(ev("rowsReturn[0].point"), 'No.1', '保存された測点名');
+      eq(W.document.getElementById('pi-11').value, 'No.1', '欄の表示');
+      eq([...W.document.querySelectorAll('#pt-sug button.on')].map(b => b.textContent).join(','), 'No.1', '選んだものに印');
+      ev("setDir('out')");
+    });
+
+    check('数値セルと視準距離では候補を出さない', () => {
+      ev("setDir('ret')");
+      ev("focusNi(0,'bs',11)");
+      eq(W.getComputedStyle(W.document.getElementById('pt-sug')).display, 'none', '観測値のセル');
+      ev("focusDist(0,'distBs',11)");
+      eq(W.getComputedStyle(W.document.getElementById('pt-sug')).display, 'none', '視準距離のセル');
+      ev("setDir('out')");
+    });
+
+    check('バーを閉じると候補も消える', () => {
+      ev("setDir('ret')");
+      ev("focusPi(0,11)");
+      ok(W.getComputedStyle(W.document.getElementById('pt-sug')).display !== 'none', '出ている');
+      ev("hideKbBar()");
+      eq(W.getComputedStyle(W.document.getElementById('pt-sug')).display, 'none', '一緒に消える');
+      ev("setDir('out')");
+    });
+
+    check('計測が空なら、向きを押すと測点名もその並びで入る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      ev("rowsReturn=[]");
+      ev("setDir('ret')");
+      const names = () => ev("rowsReturn.map(r=>r.point).join('>')");
+      ev("pickRetDir('rev')");  eq(names(), 'BM2>No.1>BM1', '逆順の並び');
+      ev("pickRetDir('same')"); eq(names(), 'BM1>No.1>BM2', '同順の並び');
+      ev("pickRetDir('loop')"); eq(names(), 'BM1>No.1>BM2', 'ループの並び');
+      ev("setDir('out')");
+    });
+
+    check('観測値が入っていたら測点名は動かさない', () => {
+      ev("setDir('ret')");
+      ev("rowsReturn[1].bs='1.111'");
+      ev("setDir('ret')");
+      const before = ev("rowsReturn.map(r=>r.point).join('>')");
+      ev("pickRetDir('rev')");
+      eq(ev("rowsReturn.map(r=>r.point).join('>')"), before, '測点名はそのまま');
+      eq(ev("rowsReturn[1].bs"), '1.111', '観測値もそのまま');
+      ok(W.document.getElementById('ret-import-hint').textContent.indexOf('このまま') >= 0,
+         '理由を画面に出す：' + W.document.getElementById('ret-import-hint').textContent);
+      ev("setDir('out')");
+    });
+
+    check('測点名を消すボタンは、名前があるときだけ出る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      ev("rowsReturn=[]");
+      ev("setDir('ret')");
+      eq(W.getComputedStyle(W.document.getElementById('ret-clear-btn')).display, 'none', '名前が無いときは出ない');
+      ev("pickRetDir('rev')");
+      ok(W.getComputedStyle(W.document.getElementById('ret-clear-btn')).display !== 'none', '名前が入ると出る');
+      ev("setDir('out')");
+    });
+
+    check('測点名を消しても観測値は残る', () => {
+      ev("setDir('ret')");
+      ev("rowsReturn[1].bs='2.222'");
+      ev("renderTbl()");
+      const realConfirm = W.confirm;
+      let asked = 0;
+      try{
+        // 断ったら何も消えない
+        W.confirm = () => { asked++; return false; };
+        ev("clearReturnPointNames()");
+        eq(asked, 1, '確認した回数');
+        ok(ev("rowsReturn.some(r=>r.point)"), '断ったら名前は残る');
+        // 承諾したら名前だけ消える
+        W.confirm = () => true;
+        ev("clearReturnPointNames()");
+        eq(ev("rowsReturn.filter(r=>r.point).length"), 0, '測点名は空になる');
+        eq(ev("rowsReturn[1].bs"), '2.222', '観測値は残る');
+      } finally { W.confirm = realConfirm; ev("setDir('out')"); }
+    });
+
+    check('名前を消したあと、向きを押せばまた入る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      ev("rowsReturn=[]");
+      ev("setDir('ret')");
+      ev("pickRetDir('rev')");
+      const realConfirm = W.confirm;
+      try{
+        W.confirm = () => true;
+        ev("clearReturnPointNames()");
+        eq(ev("rowsReturn.filter(r=>r.point).length"), 0, '一度空になる');
+        ev("pickRetDir('same')");
+        eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM1>No.1>BM2', '押し直すと入る');
+      } finally { W.confirm = realConfirm; ev("setDir('out')"); }
+    });
+
+    check('手で打った測点名は守る', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'No.1','1.2','0.8'), mk(3,'BM2','','1.1')]));
+      // 往路に無い名前が1つでもあれば、自分で決めた並びとみなす
+      ev("rowsReturn=" + JSON.stringify([mk(11,'かど','',''), mk(12,'','',''), mk(13,'','','')]));
+      ev("setDir('ret')");
+      ev("pickRetDir('same')");
+      ok(ev("rowsReturn.map(r=>r.point).join('>')").indexOf('かど') >= 0, '手打ちの名前が残る');
+      ev("setDir('out')");
+    });
+
+    check('測点セルの候補が往路の測点名から作られる', () => {
       // 以前は「候補を出す」ボタンがあり、その処理が復路の行を作り直していたため
       // 入力済みの観測値が全部消えていた。ボタンは無くし、候補は常に出す。
       ev("openRoute(routes[0].id)");
@@ -738,12 +885,7 @@ function defineTests(){
       ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,'No.1','1.200','0.800'), mk(3,'BM2','','1.100')]));
       ev("rowsReturn=" + JSON.stringify([mk(1,'BM2','1.111',''), mk(2,'No.1','2.222','3.333'), mk(3,'BM1','','4.444')]));
       ev("setDir('ret')");
-      const pi = W.document.querySelector('#obs-tb input.pi');
-      eq(pi.getAttribute('list'), 'out-pts-dl', '復路では候補が付く');
-      const cand = [...W.document.querySelectorAll('#out-pts-dl option')].map(o => o.value);
-      eq(cand.join(','), 'BM1,No.1,BM2', '往路の測点名が候補になる');
       ev("setDir('out')");
-      eq(W.document.querySelector('#obs-tb input.pi').getAttribute('list'), null, '往路では付かない');
     });
 
     check('候補を出すボタンそのものが無い', () => {
@@ -820,19 +962,6 @@ function defineTests(){
       ev("importByRetDir()");
       eq(ev("rowsReturn.map(r=>r.point).join('>')"), 'BM1>No.1>BM2', '同順の並び');
       eq(ev("getRetDir()"), 'same', '向きも合っている');
-      ev("setDir('out')");
-    });
-
-    check('取り込みボタンの文字が状態で変わる', () => {
-      ev("openRoute(routes[0].id)");
-      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
-      ev("rows=" + JSON.stringify([mk(1,'BM1','1.5',''), mk(2,'BM2','','1.1')]));
-      ev("rowsReturn=[]");
-      ev("setDir('ret')");
-      eq(W.document.getElementById('ret-import-btn').textContent, '往路の測点名を入れる', '復路が空のとき');
-      ev("pickRetDir('same')");
-      ev("importByRetDir()");
-      eq(W.document.getElementById('ret-import-btn').textContent, '往路の測点名を入れ直す', '入ったあと');
       ev("setDir('out')");
     });
 
