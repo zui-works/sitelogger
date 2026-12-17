@@ -665,6 +665,204 @@ function defineTests(){
     });
   });
 
+  group('環（ループ）の終点BM', () => {
+    // 環は出発した点に戻るので、終点BMは起点BMと同じ値。
+    // 別々に入れられる欄が2つあること自体が誤りのもとなので、
+    // 環を選んでいる間は終点BMを入力不可にして起点BMに追従させる。
+    const setType = t => {
+      W.document.getElementById('js-on').checked = true;
+      W.document.getElementById('js-type').value = t;
+      ev("runChecks()");
+    };
+
+    check('環を選ぶと終点BMが起点BMに揃い、入力不可になる', () => {
+      ev("openRoute(routes[0].id)");
+      W.document.getElementById('bm-s').value = '10.000';
+      W.document.getElementById('bm-e').value = '11.000';
+      setType('loop');
+      const e = W.document.getElementById('bm-e');
+      eq(e.value, '10.000', '終点BM');
+      eq(e.readOnly, true, '入力不可');
+      ok(W.getComputedStyle(W.document.getElementById('bm-e-lock')).display !== 'none', '「＝起点BM」の印が出る');
+    });
+
+    check('起点BMを変えると終点BMも追従する', () => {
+      W.document.getElementById('bm-s').value = '12.345';
+      ev("syncLoopBM()");
+      eq(W.document.getElementById('bm-e').value, '12.345', '追従した終点BM');
+    });
+
+    check('既知点間に戻すと、環にする前の終点BMが戻る', () => {
+      setType('known');
+      const e = W.document.getElementById('bm-e');
+      eq(e.value, '11.000', '元の値が戻る');
+      eq(e.readOnly, false, '入力できる');
+      eq(W.getComputedStyle(W.document.getElementById('bm-e-lock')).display, 'none', '印は消える');
+    });
+
+    check('環で起点＝終点なら閉合差が正しく出る', () => {
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'BM1',bs:'1.500',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null},{id:2,point:'BM1',bs:'',fs:'1.500',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      W.document.getElementById('bm-s').value = '10.000';
+      W.document.getElementById('bm-e').value = '';
+      ev("renderTbl()");
+      setType('loop');
+      ev("runChecks()");
+      eq(W.document.getElementById('c-en').textContent, '10.000', '実測の到達標高');
+      eq(W.document.getElementById('c-kn').textContent, '10.000', '既知の到達標高');
+      eq(W.document.getElementById('c-cl').textContent, '0.0 mm', '閉合差');
+      setType('known');
+    });
+
+    check('復路の選択肢が3種類ある', () => {
+      const opts = [...W.document.getElementById('ret-dir').options];
+      eq(opts.map(o => o.value).join(','), 'rev,same,loop', '選択肢');
+      const t = opts.map(o => o.text).join(' / ');
+      ok(t.indexOf('BM2→…→BM1') >= 0, '逆順の並び：' + t);
+      ok(t.indexOf('BM1→…→BM2') >= 0, '同順の並び');
+      ok(t.indexOf('BM1→…→BM1') >= 0, 'ループの並び');
+    });
+
+    check('復路の向きで起点と到達点が決まる', () => {
+      ev("openRoute(routes[0].id)");
+      W.document.getElementById('bm-s').value = '10.000';
+      W.document.getElementById('bm-e').value = '11.000';
+      const set = v => { W.document.getElementById('ret-dir').value = v; ev("onRetDirChange()"); };
+      set('rev');
+      eq(ev("retStartBM()"), 11, '逆順の起点＝終点BM');
+      eq(ev("retKnownBM()"), 10, '逆順の到達点＝起点BM');
+      set('same');
+      eq(ev("retStartBM()"), 10, '同順の起点＝起点BM');
+      eq(ev("retKnownBM()"), 11, '同順の到達点＝終点BM');
+      set('loop');
+      eq(ev("retStartBM()"), 10, 'ループの起点＝起点BM');
+      eq(ev("retKnownBM()"), 10, 'ループの到達点＝起点BM');
+      set('same');
+    });
+
+    check('ループと路線の形がどちらからでも揃う', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      const lap = [mk(1,'BM1','1.500',''), mk(2,'No.1','1.200','0.800'), mk(3,'BM1','','1.900')];
+      ev("rows=" + JSON.stringify(lap));
+      ev("rowsReturn=" + JSON.stringify(lap));
+      W.document.getElementById('bm-s').value = '10.000';
+      W.document.getElementById('bm-e').value = '11.000';
+      W.document.getElementById('js-on').checked = true;
+
+      // 復路の向きでループを選ぶ → 路線の形も環になり、終点BMが固定される
+      W.document.getElementById('ret-dir').value = 'loop';
+      ev("onRetDirChange()");
+      eq(W.document.getElementById('js-type').value, 'loop', '路線の形');
+      eq(W.document.getElementById('bm-e').value, '10.000', '終点BM');
+      eq(W.document.getElementById('bm-e').readOnly, true, '終点BMは入力不可');
+
+      // 同順に戻す → 既知点間に戻り、元の終点BMが復活する
+      W.document.getElementById('ret-dir').value = 'same';
+      ev("onRetDirChange()");
+      eq(W.document.getElementById('js-type').value, 'known', '路線の形が戻る');
+      eq(W.document.getElementById('bm-e').value, '11.000', '終点BMが戻る');
+      eq(W.document.getElementById('bm-e').readOnly, false, '入力できる');
+
+      // 点検タブ側で環にする → 復路の向きもループになる
+      W.document.getElementById('js-type').value = 'loop';
+      ev("onJsTypeChange()");
+      eq(W.document.getElementById('ret-dir').value, 'loop', '復路の向き');
+
+      W.document.getElementById('js-type').value = 'known';
+      ev("onJsTypeChange()");
+      eq(W.document.getElementById('ret-dir').value, 'same', '既知点間に戻すと同順');
+    });
+
+    check('ループのときは往復較差を判定しない', () => {
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      const lap = [mk(1,'BM1','1.500',''), mk(2,'No.1','1.200','0.800'), mk(3,'BM1','','1.900')];
+      ev("rows=" + JSON.stringify(lap));
+      ev("rowsReturn=" + JSON.stringify(lap));
+      W.document.getElementById('bm-s').value = '10.000';
+      W.document.getElementById('js-on').checked = true;
+      W.document.getElementById('js-s').value = '0.200';
+      W.document.getElementById('ret-dir').value = 'loop';
+      ev("onRetDirChange();runChecks()");
+      ok(W.document.getElementById('kf-kor').textContent.indexOf('ループ') >= 0,
+         '往復較差：' + W.document.getElementById('kf-kor').textContent);
+      eq(W.document.getElementById('kf-best').textContent, '—', '最確値も出さない');
+      ok(W.document.getElementById('js-b1').textContent.indexOf('ループ') >= 0, '準則 第65条も判定しない');
+      eq(W.document.getElementById('kf-h1').textContent, '1周目', '列の見出し');
+      eq(W.document.getElementById('kf-h2').textContent, '2周目', '列の見出し');
+      // 環閉合差（第69条）は判定する
+      ok(W.document.getElementById('js-l2').textContent.indexOf('環閉合差') >= 0, '環閉合差は判定する');
+      W.document.getElementById('ret-dir').value = 'same';
+      ev("onRetDirChange()");
+    });
+  });
+
+  group('測点名の食い違いを知らせる', () => {
+    // 比較は測点名で突き合わせるので、「No.1」と「No1」は別の点になる。
+    // 書いてあっても現場では読まれないので、実際に食い違う組を名指しする。
+    const twoLaps = (outName, retName) => {
+      ev("openRoute(routes[0].id)");
+      W.document.getElementById('bm-s').value = '10.000';
+      W.document.getElementById('bm-e').value = '10.000';
+      const mk = (id, pt, bs, fs) => ({id, point:pt, bs, fs, is_:'', distBs:'', distFs:'', lat:null, lon:null, acc:null, photo:null});
+      ev("rows=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,outName,'1.000','0.800')]));
+      ev("rowsReturn=" + JSON.stringify([mk(1,'BM1','1.500',''), mk(2,retName,'1.000','0.800')]));
+      W.document.getElementById('ret-dir').value = 'same';
+      ev("onRetDirChange();runChecks()");
+      return W.document.getElementById('ptcmp-card').textContent;
+    };
+
+    check('表記違いの測点を名指しする', () => {
+      const t = twoLaps('No.1', 'No1');
+      ok(t.indexOf('測点名が揃っていない') >= 0, '警告が出る');
+      ok(t.indexOf('No.1') >= 0 && t.indexOf('No1') >= 0, '両方の表記を出す');
+    });
+
+    check('名前が揃っていれば警告は出ない', () => {
+      const t = twoLaps('No.1', 'No.1');
+      eq(t.indexOf('測点名が揃っていない'), -1, '警告は出ない');
+    });
+
+    check('突き合わせの決まりを下に書いてある', () => {
+      const t = twoLaps('No.1', 'No.1');
+      ok(t.indexOf('測点名で突き合わせます') >= 0, '注意書き');
+    });
+  });
+
+  group('使い方の案内', () => {
+    check('たたまれていて、開くと3つの手順が出る', () => {
+      ev("toggleHowTo(false)");
+      eq(W.document.getElementById('howto').style.display, 'none', '最初はたたまれている');
+      ev("toggleHowTo(true)");
+      const t = W.document.getElementById('howto').textContent || '';
+      ok(t.indexOf('音声で入れる') >= 0, '手順1');
+      ok(t.indexOf('マイナスの値') >= 0, '手順2');
+      ok(t.indexOf('液晶から読み取る') >= 0, '手順3');
+    });
+
+    check('端末に合った手順になっている', () => {
+      ev("toggleHowTo(true)");
+      const t = W.document.getElementById('howto').textContent || '';
+      if(ev("isIOS()")){
+        ok(t.indexOf('キーボードの下にある') >= 0, 'iPhoneはキーボードの🎤');
+        ok(t.indexOf('あいう') >= 0, 'かなで開いたときの切り替えを書いてある');
+      }else{
+        ok(t.indexOf('画面上部') >= 0, 'Androidは上部のボタン');
+      }
+    });
+
+    check('開閉の状態が記憶される', () => {
+      ev("toggleHowTo(false)");
+      ev("toggleHowTo()");                   // 開く
+      eq(ev("localStorage.getItem('suijun_howto_open')"), '1', '開いた状態');
+      ev("toggleHowTo()");                   // 閉じる
+      eq(ev("localStorage.getItem('suijun_howto_open')"), '0', '閉じた状態');
+      ev("applyHowToState()");
+      eq(W.document.getElementById('howto').style.display, 'none', '記憶どおり閉じて起動');
+    });
+  });
+
   group('測点名の整え方', () => {
     check('「ナンバー1」が No.1 になる', () => {
       ev("openRoute(routes[0].id)");
@@ -706,18 +904,6 @@ function defineTests(){
       eq(ev("voiceToNum('0.458')"), 0.458, 'そのまま');
       eq(ev("voiceToNum('スーパー1.500')"), 1.5, '語中の長音');
       eq(ev("voiceToNum('1点234')"), 1.234, '「点」');
-    });
-  });
-
-  group('操作方法の案内', () => {
-    check('端末に合った手順が出る', () => {
-      const t = W.document.getElementById('howto').textContent || '';
-      ok(t.length > 20, '案内が出ている');
-      ok(t.indexOf('音声で入れる') >= 0, '音声の手順');
-      ok(t.indexOf('マイナス') >= 0, 'マイナスの入れ方');
-      ok(t.indexOf('液晶') >= 0, '液晶から読み取る手順');
-      if(ev("isIOS()")) ok(t.indexOf('キーボード') >= 0, 'iPhoneはキーボードの🎤を案内する');
-      else ok(t.indexOf('画面上部') >= 0, 'Androidは上部のボタンを案内する');
     });
   });
 

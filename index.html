@@ -737,10 +737,10 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <div class="g3" style="margin-top:10px;">
         <div class="mi"><label>起点BM (m)</label>
           <div style="display:flex;gap:3px;align-items:center;">
-            <input type="number" id="bm-s" onfocus="this.select();focusField('bm-s','number','起点BM (m)')" step="0.001" placeholder="0.000" oninput="markDirty();renderTbl()" onchange="markDirty();renderTbl()" onblur="fmtInput(this,()=>{markDirty();renderTbl();})" style="flex:1;">
+            <input type="number" id="bm-s" onfocus="this.select();focusField('bm-s','number','起点BM (m)')" step="0.001" placeholder="0.000" oninput="markDirty();renderTbl();syncLoopBM()" onchange="markDirty();renderTbl();syncLoopBM()" onblur="fmtInput(this,()=>{markDirty();renderTbl();})" style="flex:1;">
           </div>
         </div>
-        <div class="mi"><label>終点BM (m)</label>
+        <div class="mi"><label>終点BM (m) <span id="bm-e-lock" style="display:none;font-size:10px;font-weight:600;color:var(--accent-ink);">＝起点BM</span></label>
           <div style="display:flex;gap:3px;align-items:center;">
             <input type="number" id="bm-e" onfocus="this.select();focusField('bm-e','number','終点BM (m)')" step="0.001" placeholder="0.000" oninput="markDirty();renderTbl()" onchange="markDirty();renderTbl()" onblur="fmtInput(this,()=>{markDirty();renderTbl();})" style="flex:1;">
           </div>
@@ -770,10 +770,11 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 10px;">
         <label for="ret-dir" style="font-size:11px;color:var(--color-text-secondary);white-space:nowrap;">復路の向き</label>
         <select id="ret-dir" onchange="onRetDirChange()" style="font-size:12px;padding:4px 8px;">
-          <option value="rev">↩ 逆順（BM2→…→BM1）通常の往復</option>
-          <option value="same">↻ 同順（BM1→…→BM2）ループ・2周目</option>
+          <option value="rev">↩ 逆順　BM2→…→BM1（通常の往復観測）</option>
+          <option value="same">↻ 同順　BM1→…→BM2（同じ向きで再測）</option>
+          <option value="loop">⟳ ループ　BM1→…→BM1（一周してBMに戻る）</option>
         </select>
-        <span id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);flex:1;min-width:140px;">復路は終点BMから計算します（通常の往復）</span>
+        <span id="ret-dir-note" style="font-size:11px;color:var(--color-text-secondary);flex:1;min-width:140px;"></span>
       </div>
       <!-- 復路インポートバナー -->
       <div id="ret-import-bar" style="display:none;background:#EEF4FF;border-radius:var(--border-radius-md);padding:10px 12px;margin-bottom:10px;">
@@ -781,10 +782,13 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <div style="font-size:11px;color:var(--accent-ink);margin-bottom:8px;">インポート後に測点名は自由に編集できます（TP位置変更など）</div>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <button onclick="importReturnPoints('reverse')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;color:var(--accent);">
-            ↩ 逆順（BM2→...→BM1）　通常の往復観測
+            ↩ 逆順（BM2→…→BM1）　通常の往復観測
           </button>
           <button onclick="importReturnPoints('same')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;color:var(--accent);">
-            ↻ 同順（BM1→...→BM2）　ループ観測・もう一周
+            ↻ 同順（BM1→…→BM2）　同じ向きで再測
+          </button>
+          <button onclick="importReturnPoints('loop')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--accent);border-radius:var(--border-radius-md);cursor:pointer;color:var(--accent);">
+            ⟳ ループ（BM1→…→BM1）　一周してBMに戻る
           </button>
           <button onclick="importReturnPoints('suggest')" style="padding:7px 12px;font-size:12px;text-align:left;background:#fff;border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);cursor:pointer;color:var(--color-text-primary);">
             ✏️ 測点名を候補として表示　順序を自分で決める
@@ -806,7 +810,11 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       </div>
       <div class="tbl-hint" id="tbl-hint" style="display:none;">← 横になぞると残りの列が出ます →</div>
       <button class="add-btn" onclick="addRow()">+ 測点を追加</button>
-      <div id="howto" style="font-size:11px;color:var(--color-text-secondary);margin-top:6px;line-height:1.7;"></div>
+      <button type="button" id="howto-toggle" onclick="toggleHowTo()" style="margin-top:8px;width:100%;display:flex;align-items:center;gap:6px;background:var(--color-background-secondary);border:0.5px solid var(--color-border-secondary);border-radius:var(--border-radius-md);padding:8px 11px;cursor:pointer;text-align:left;font-family:inherit;-webkit-tap-highlight-color:transparent;">
+        <span style="font-size:12px;font-weight:600;color:var(--color-text-primary);flex:1;">使い方（音声・マイナス・液晶OCR）</span>
+        <span id="howto-caret" style="font-size:11px;font-weight:600;color:var(--accent-ink);">▸ 開く</span>
+      </button>
+      <div id="howto" style="display:none;font-size:12px;color:var(--color-text-primary);margin-top:6px;line-height:1.8;"></div>
     </div>
     <div class="card">
       <span class="slabel">現場メモ</span>
@@ -969,7 +977,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
             </select>
           </div>
           <div class="mi"><label>路線の形</label>
-            <select id="js-type" onchange="markDirty();runChecks()" style="width:100%;">
+            <select id="js-type" onchange="onJsTypeChange()" style="width:100%;">
               <option value="known">既知点間</option>
               <option value="loop">環</option>
             </select>
@@ -989,6 +997,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
           <div class="js-row"><span class="jl" id="js-l2">既知点間の閉合差</span><span class="js-val" id="js-v2">—</span><span class="badge" id="js-b2">—</span></div>
         </div>
         <div class="js-note" id="js-formula"></div>
+        <div id="js-loop-note" style="display:none;font-size:11px;line-height:1.7;color:#854F0B;background:#FAEEDA;border-radius:8px;padding:8px 10px;margin-top:8px;"></div>
         <div style="font-size:11px;line-height:1.6;color:#854F0B;background:#FAEEDA;border-radius:8px;padding:8px 10px;margin-top:10px;">
           作業規程の準則 第65条（往復観測値の較差）・第69条（点検計算）の値を用いています。<strong>Sは観測距離（片道・km単位）</strong>です。実際の成果判定は、必ず発注者・計画機関の作業規程でご確認ください。
         </div>
@@ -1025,10 +1034,10 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
     <div class="card" style="margin-bottom:12px;">
       <div class="crow" style="border:none;"><span style="flex:1;" id="rk-cl-label">閉合差（任意基準）</span><span class="badge" id="rk-cl">—</span></div>
     </div>
-    <div style="font-size:12px;font-weight:500;color:var(--color-text-secondary);margin-bottom:8px;">▸ 往復比較（路線全体）</div>
+    <div style="font-size:12px;font-weight:500;color:var(--color-text-secondary);margin-bottom:8px;" id="kf-head">▸ 往復比較（路線全体）</div>
     <div class="card">
       <table class="kftbl">
-        <thead><tr><th style="text-align:left;width:40%;">項目</th><th>往路</th><th>復路</th><th>判定</th></tr></thead>
+        <thead><tr><th style="text-align:left;width:40%;">項目</th><th id="kf-h1">往路</th><th id="kf-h2">復路</th><th>判定</th></tr></thead>
         <tbody>
           <tr><td>総高低差 (m)</td><td id="kf-out">—</td><td id="kf-ret">—</td><td></td></tr>
           <tr><td>往復較差</td><td colspan="2" id="kf-kor" style="text-align:center;">—</td><td id="kf-jdg"><span class="badge bwarn">復路未入力</span></td></tr>
@@ -1797,8 +1806,12 @@ function importReturnPoints(mode){
     const ordered=[...pts].reverse();
     applyReturnPoints(ordered);
   } else if(mode==='same'){
-    // 同順：BM1→...→BM2（ループ観測）
+    // 同順：BM1→...→BM2
     setRetDir('same');
+    applyReturnPoints([...pts]);
+  } else if(mode==='loop'){
+    // ループ：BM1→...→BM1（往路と同じ並び。一周して出発点に戻る）
+    setRetDir('loop');
     applyReturnPoints([...pts]);
   } else if(mode==='suggest'){
     // 候補表示モード：行を往路と同数追加して測点名は空、datalistで候補を出す
@@ -2088,12 +2101,9 @@ function loadCurrentState(){
   document.getElementById('wx').value=r.wx||'晴';
   document.getElementById('bm-s').value=r.bmStart||'';
   document.getElementById('bm-e').value=r.bmEnd||'';
-  document.getElementById('ret-dir').value=(r.retDir==='same')?'same':'rev';
+  document.getElementById('ret-dir').value=(r.retDir==='same'||r.retDir==='loop')?r.retDir:'rev';
   applyMIState();
-  { const h=document.getElementById('ret-dir-note');
-    if(h)h.textContent=(r.retDir==='same')
-      ?'復路は起点BMから計算します（ループ・2周目）'
-      :'復路は終点BMから計算します（通常の往復）'; }
+  try{ updateRetDirNote(); }catch(e){}
   document.getElementById('k-corr').value=r.kCorr||'';
   document.getElementById('use-dist').checked=!!r.useDist;
   document.getElementById('js-on').checked=!!r.jsOn;
@@ -3022,7 +3032,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-16c';
+const APP_BUILD='2026-12-17c';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）
@@ -3159,22 +3169,43 @@ function slimKbBar(){
 }
 
 // 操作方法の案内。音声の入れ方が端末で違うので、使っている端末の手順だけ出す。
+// 常時出していると小さな文字の壁になって読まれないので、たたんでおく。
+function toggleHowTo(open){
+  const el=document.getElementById('howto');
+  const caret=document.getElementById('howto-caret');
+  if(!el)return;
+  const next=(typeof open==='boolean')?open:(el.style.display==='none');
+  el.style.display=next?'':'none';
+  if(caret)caret.textContent=next?'▾ 閉じる':'▸ 開く';
+  if(typeof open!=='boolean'){
+    try{ localStorage.setItem('suijun_howto_open',next?'1':'0'); }catch(e){}
+  }
+}
+function applyHowToState(){
+  let open=false;
+  try{ if(localStorage.getItem('suijun_howto_open')==='1')open=true; }catch(e){}
+  toggleHowTo(open);
+}
 function renderHowTo(){
   const el=document.getElementById('howto');
   if(!el)return;
-  const common='行の <strong>⋯</strong> から行の挿入・削除ができます。';
+  const st='display:flex;gap:7px;margin-bottom:7px;';
+  const no=n=>'<span style="flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px;">'+n+'</span>';
+  const tail='<div style="font-size:11px;color:var(--color-text-secondary);border-top:0.5px solid var(--color-border-tertiary);padding-top:6px;margin-top:2px;">行の <strong>⋯</strong> から行の挿入・削除ができます。</div>';
   if(isIOS()){
     el.innerHTML=
-      '<strong>音声で入れる</strong>：セルをタップ → キーボード右下の <strong>🎤</strong> を押して読み上げ。<br>'+
-      '<strong>マイナスの値</strong>：数字を入れてから、画面上部の <strong>±</strong> を押します。<br>'+
-      '<strong>液晶から読み取る</strong>：画面上部の <strong>📷 液晶</strong>。<br>'+
-      '<span style="color:var(--color-text-secondary);">※ 上部の <strong>🎤 音声</strong> は、キーボードの🎤が出ないときの予備です。</span><br>'+common;
+      '<div style="'+st+'">'+no(1)+'<div><strong>音声で入れる</strong><br>セルをタップ → キーボードの下にある <strong>🎤</strong> を押して読み上げ。<br>'
+      +'<span style="color:var(--color-text-secondary);">かなの画面で開いたときは、キーボード左下の「<strong>あいう</strong>／<strong>123</strong>」で数字に切り替えてください。</span></div></div>'
+      +'<div style="'+st+'">'+no(2)+'<div><strong>マイナスの値</strong><br>数字を入れてから、画面上部の <strong>±</strong> を押します。</div></div>'
+      +'<div style="'+st+'">'+no(3)+'<div><strong>液晶から読み取る</strong><br>セルをタップ → 画面上部の <strong>📷 液晶</strong>。</div></div>'
+      +tail;
   }else{
     el.innerHTML=
-      '<strong>音声で入れる</strong>：セルをタップ → 画面上部の <strong>🎤 音声</strong> を押して読み上げ。'+
-      '「マイナス1.234」のような言い方もそのまま入ります。<br>'+
-      '<strong>マイナスの値</strong>：読み上げるか、画面上部の <strong>±</strong> を押します。<br>'+
-      '<strong>液晶から読み取る</strong>：画面上部の <strong>📷 液晶</strong>。<br>'+common;
+      '<div style="'+st+'">'+no(1)+'<div><strong>音声で入れる</strong><br>セルをタップ → 画面上部の <strong>🎤 音声</strong> を押して読み上げ。<br>'
+      +'<span style="color:var(--color-text-secondary);">「マイナス1.234」「1点234」のような言い方もそのまま入ります。</span></div></div>'
+      +'<div style="'+st+'">'+no(2)+'<div><strong>マイナスの値</strong><br>読み上げるか、画面上部の <strong>±</strong> を押します。</div></div>'
+      +'<div style="'+st+'">'+no(3)+'<div><strong>液晶から読み取る</strong><br>セルをタップ → 画面上部の <strong>📷 液晶</strong>。</div></div>'
+      +tail;
   }
 }
 function showBuild(){
@@ -4904,6 +4935,25 @@ function renderPointComparison(){
   const retMap=hasRet?getGHByPoint(rowsReturn,retStartBM(),kM):{};
   const remMap=hasRemeas?getRemeasGHByPoint(kM):{};
 
+  // 測点名は文字どおりに突き合わせるので、「No.1」と「No1」は別の点になる。
+  // 書いてあっても現場では読まれないので、実際に食い違っている組を名指しする。
+  const nameKey=p=>{
+    let v=String(p||'');
+    try{ v=normalizePointText(v); }catch(e){}
+    return v.toUpperCase().replace(/[\s.\-_・ー－]/g,'');
+  };
+  const mismatches=[];
+  {
+    const outOnly=Object.keys(outMap).filter(p=>retMap[p]===undefined);
+    const retOnly=Object.keys(retMap).filter(p=>outMap[p]===undefined);
+    const byKey={};
+    retOnly.forEach(p=>{ (byKey[nameKey(p)]=byKey[nameKey(p)]||[]).push(p); });
+    outOnly.forEach(p=>{
+      const cand=byKey[nameKey(p)];
+      if(cand&&cand.length)mismatches.push({out:p,ret:cand[0]});
+    });
+  }
+
   const allPoints=[...new Set([...Object.keys(outMap),...Object.keys(retMap),...Object.keys(remMap)])];
   if(allPoints.length===0){
     card.innerHTML='<div style="font-size:12px;color:var(--color-text-secondary);">GH計算できる測点がありません</div>';
@@ -4964,7 +5014,15 @@ function renderPointComparison(){
   const remHead=hasRemeas?'<th>再測GH(m)</th>':'';
   const adoptHead=hasRemeas?'<th>採用推奨</th>':'';
 
+  const mmHtml=mismatches.length? `
+    <div style="font-size:11px;line-height:1.7;color:#854F0B;background:#FAEEDA;border-radius:8px;padding:8px 10px;margin-bottom:8px;">
+      ⚠️ <strong>測点名が揃っていないため、別の点として扱われています</strong><br>
+      ${mismatches.slice(0,6).map(m=>`往路「${esc(m.out)}」 ↔ 復路「${esc(m.ret)}」`).join('<br>')}
+      ${mismatches.length>6?'<br>ほか '+(mismatches.length-6)+' 組':''}
+      <br>表記を揃えると比較されます（復路の「測点再インポート」を使うと確実です）。
+    </div>`:'';
   card.innerHTML=`
+    ${mmHtml}
     <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:6px;">許容較差: ±${allowMM.toFixed(0)}mm　赤=要再測 橙=注意 緑=再測済</div>
     <table class="ptcmp-tbl">
       <thead><tr>
@@ -4977,7 +5035,10 @@ function renderPointComparison(){
         ${hasRemeas?'<th>採用推奨</th>':''}
       </tr></thead>
       <tbody>${rows_html}</tbody>
-    </table>`;
+    </table>
+    <div style="font-size:11px;color:var(--color-text-secondary);line-height:1.7;margin-top:6px;">
+      この比較は<strong>測点名で突き合わせます</strong>。表記が違うと別の点として扱われます。
+    </div>`;
 }
 
 function addReMeasure(pointName){
@@ -5111,19 +5172,30 @@ function applyMIState(){
 // 逆順用のままになっていた。向きによって式が変わるので、以下の関数に集約する。
 function getRetDir(){
   const el=document.getElementById('ret-dir');
-  return el&&el.value==='same'?'same':'rev';
+  const v=el?el.value:'rev';
+  return (v==='same'||v==='loop')?v:'rev';
 }
-function retSameDir(){return getRetDir()==='same';}
-// 復路の起点標高（同順＝起点BM／逆順＝終点BM）
+// 復路が起点BMから始まるか（同順・ループはどちらも起点BMから始まる）
+function retSameDir(){return getRetDir()!=='rev';}
+// 一周してBMに戻る路線か。
+// 復路の向きで「ループ」を選んだとき、または点検タブの路線の形が「環」のとき。
+// （復路を取らずに往路だけで一周する使い方もあるため、両方を見る）
+function isLoopRoute(){
+  if(getRetDir()==='loop')return true;
+  const t=document.getElementById('js-type');
+  return !!(t&&t.value==='loop');
+}
+// 復路の起点標高（逆順＝終点BM／同順・ループ＝起点BM）
 function retStartBM(){
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
   const eb=parseFloat(document.getElementById('bm-e').value)||0;
   return retSameDir()?sb:eb;
 }
-// 復路が到達すべき既知BM（同順＝終点BM／逆順＝起点BM）
+// 復路が到達すべき既知BM（逆順＝起点BM／同順＝終点BM／ループ＝起点BM）
 function retKnownBM(){
   const sb=parseFloat(document.getElementById('bm-s').value)||0;
   const eb=parseFloat(document.getElementById('bm-e').value)||0;
+  if(getRetDir()==='loop')return sb;
   return retSameDir()?eb:sb;
 }
 // 往復較差と最確値。逆順は復路の高低差が符号反転するので和が較差になるが、
@@ -5135,12 +5207,41 @@ function ofukuStats(out,ret){
     best:  same ? (out.diff+ret.diff)/2 : (out.diff-ret.diff)/2
   };
 }
-function onRetDirChange(){
-  const el=document.getElementById('ret-dir');
+const RET_DIR_NOTE={
+  rev:'復路は終点BMから始まり、起点BMに戻ります',
+  same:'復路も起点BMから始まり、終点BMに着きます',
+  loop:'復路も起点BMから始まり、起点BMに戻ります（往復較差は出ません）'
+};
+// 点検タブで路線の形を変えたとき、復路の向きの方も辻褄を合わせる。
+// 復路を入れていない（往路だけで一周する）場合は、向きの選択に意味がないので触らない。
+function onJsTypeChange(){
+  const t=document.getElementById('js-type');
+  const rd=document.getElementById('ret-dir');
+  const hasRet=rowsReturn.some(r=>r.bs!==''||r.fs!=='');
+  if(t&&rd&&hasRet){
+    if(t.value==='loop'&&rd.value!=='loop'){ rd.value='loop'; updateRetDirNote(); }
+    else if(t.value!=='loop'&&rd.value==='loop'){ rd.value='same'; updateRetDirNote(); }
+  }
+  markDirty();
+  try{ syncLoopBM(); }catch(e){}
+  runChecks();
+}
+
+function updateRetDirNote(){
   const hint=document.getElementById('ret-dir-note');
-  if(hint)hint.textContent=retSameDir()
-    ?'復路は起点BMから計算します（ループ・2周目）'
-    :'復路は終点BMから計算します（通常の往復）';
+  if(hint)hint.textContent=RET_DIR_NOTE[getRetDir()]||'';
+}
+function onRetDirChange(){
+  updateRetDirNote();
+  // 復路の向きと路線の形は1対1で対応する。
+  // ループ＝出発点に戻る（環）／逆順・同順＝別のBMで終わる（既知点間）。
+  // 2か所で別々に指定しないと正しくならない状態を無くすため、ここで合わせる。
+  const t=document.getElementById('js-type');
+  if(t){
+    if(getRetDir()==='loop'){ if(t.value!=='loop')t.value='loop'; }
+    else if(t.value==='loop'){ t.value='known'; }
+  }
+  try{ syncLoopBM(); }catch(e){}
   markDirty();renderTbl();runChecks();
 }
 
@@ -5221,7 +5322,19 @@ function runChecks(){
   const out=calcDir(rows),ret=calcDir(rowsReturn),hasRet=rowsReturn.some(r=>r.bs!==''||r.fs!=='');
   document.getElementById('kf-out').textContent=out.diff.toFixed(4)+' m';
   document.getElementById('kf-ret').textContent=hasRet?ret.diff.toFixed(4)+' m':'—';
-  if(hasRet){
+  { const kh=document.getElementById('kf-head');
+    if(kh)kh.textContent=isLoopRoute()?'▸ 周回の比較（1周目・2周目）':'▸ 往復比較（路線全体）';
+    const h1=document.getElementById('kf-h1'),h2=document.getElementById('kf-h2');
+    if(h1)h1.textContent=isLoopRoute()?'1周目':'往路';
+    if(h2)h2.textContent=isLoopRoute()?'2周目':'復路'; }
+  if(hasRet&&isLoopRoute()){
+    // 一周すれば高低差は0なので、往復較差も最確値も0付近の数字にしかならない。
+    // それを「合格」と出すのはかえって紛らわしいので、判定しないと明示する。
+    document.getElementById('kf-kor').textContent='ループのため判定しません';
+    document.getElementById('kf-allow').textContent='—';
+    document.getElementById('kf-best').textContent='—';
+    document.getElementById('kf-jdg').innerHTML='<span class="badge bwarn">環閉合差と測点別比較で確認</span>';
+  }else if(hasRet){
     const{korsa,best}=ofukuStats(out,ret);
     const n2=Math.max(out.n,ret.n);
     const alMM=getTolMM(n2);
@@ -5275,6 +5388,7 @@ function runChecks(){
     setBdg('rk-cl','復路未入力','warn');
   }
   runJunsoku(cl,out,ret,hasRet);
+  try{ syncLoopBM(); }catch(e){}
   renderPointComparison();
 }
 
@@ -5309,7 +5423,9 @@ function runJunsoku(cl,out,ret,hasRet){
   };
 
   // --- 1段目：往復観測値の較差（第65条） ---
-  if(g.ofuku===null){
+  if(isLoopRoute()){
+    put(1,'往復観測値の較差（第65条）','—','ループのため判定しません','warn');
+  }else if(g.ofuku===null){
     put(1,'往復観測値の較差（第65条）','—','規定なし','warn');
   }else{
     const base=`往復観測値の較差（許容 ±${g.ofuku}mm√S）`;
@@ -5341,6 +5457,51 @@ function runJunsoku(cl,out,ret,hasRet){
   fx.textContent=hasS
     ? `${g.name}／S = ${S.toFixed(3)} km（√S = ${rootS.toFixed(4)}）`
     : `${g.name}／観測距離 S（片道km）を入力すると判定できます。`;
+}
+
+// 環（ループ）は出発した点に戻るので、終点BMは起点BMと同じ値になる。
+// 別々に入れられる欄が2つあること自体が誤りのもとなので、
+// 環を選んでいる間は終点BMを入力不可にして、起点BMに追従させる。
+// 既知点間に戻したら、環にする前に入っていた値をそのまま戻す。
+let _ebStash=null;
+function syncLoopBM(){
+  const typeEl=document.getElementById('js-type');
+  const sEl=document.getElementById('bm-s'), eEl=document.getElementById('bm-e');
+  const note=document.getElementById('js-loop-note');
+  const lock=document.getElementById('bm-e-lock');
+  if(!typeEl||!sEl||!eEl)return;
+  const isLoop=isLoopRoute();
+  let changed=false;
+  if(isLoop){
+    if(_ebStash===null)_ebStash=eEl.value;      // 環にする前の値を覚えておく
+    if(eEl.value!==sEl.value){ eEl.value=sEl.value; changed=true; }
+    eEl.readOnly=true;
+    eEl.style.opacity='0.65';
+    eEl.style.cursor='default';
+    if(lock)lock.style.display='';
+    if(note){
+      note.style.display='';
+      note.innerHTML='環（ループ）は出発した点に戻るので、<strong>終点BMは起点BMと同じ値に固定</strong>しています。'
+        +'別の点で終わる路線なら「路線の形」を<strong>既知点間</strong>にしてください。';
+    }
+  }else{
+    if(_ebStash!==null){
+      if(eEl.value!==_ebStash){ eEl.value=_ebStash; changed=true; }
+      _ebStash=null;
+    }
+    eEl.readOnly=false;
+    eEl.style.opacity='';
+    eEl.style.cursor='';
+    if(lock)lock.style.display='none';
+    if(note)note.style.display='none';
+  }
+  if(changed){
+    markDirty();
+    try{ updateCalcCells(); }catch(e){}
+    // いまは runChecks の途中のことがあるので、再計算は次の番で行う。
+    // 次の syncLoopBM では値が揃っていて changed が立たないため、繰り返さない。
+    setTimeout(()=>{ try{ runChecks(); }catch(e){} },0);
+  }
 }
 
 function setBdg(id,txt,type){const el=document.getElementById(id);el.textContent=txt;el.className='badge b'+type;}
@@ -5466,9 +5627,11 @@ table{border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:9pt;}th{ba
 <h1>水準測量成果表</h1>
 <div class="ig"><div><div class="lbl">路線名</div><div class="val">${esc(routeName)}</div></div><div><div class="lbl">作業名</div><div class="val">${esc(proj)}</div></div><div><div class="lbl">測量日</div><div class="val">${esc(date)}</div></div><div><div class="lbl">担当者</div><div class="val">${esc(worker)}</div></div><div><div class="lbl">天候</div><div class="val">${esc(wx)}</div></div><div><div class="lbl">器差K</div><div class="val">${K?K.toFixed(3)+' mm':'—'}</div></div><div><div class="lbl">起点BM</div><div class="val">${sb.toFixed(3)} m</div></div><div><div class="lbl">終点BM</div><div class="val">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div><div class="lbl">測点/FS数</div><div class="val">${rows.length}/${n}</div></div></div>
 <h2>往路観測記録</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rows,sb,kM,'#185FA5')}</tbody></table>
-${hasRet?`<h2>復路観測記録${retSameDir()?'（同順 BM1→…→BM2）':'（逆順 BM2→…→BM1）'}</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rowsReturn,retStartBM(),kM,'#d97706')}</tbody></table>`:''}
+${hasRet?`<h2>復路観測記録${getRetDir()==='loop'?'（ループ BM1→…→BM1）':(retSameDir()?'（同順 BM1→…→BM2）':'（逆順 BM2→…→BM1）')}</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rowsReturn,retStartBM(),kM,'#d97706')}</tbody></table>`:''}
 <h2>集計・点検</h2><div class="rg"><div class="ri"><div class="rl">ΣBS</div><div class="rv">${sBS.toFixed(3)} m</div></div><div class="ri"><div class="rl">ΣFS</div><div class="rv">${sFS.toFixed(3)} m</div></div><div class="ri"><div class="rl">ΣBS－ΣFS</div><div class="rv">${diff.toFixed(3)} m</div></div><div class="ri"><div class="rl">実測終点BM</div><div class="rv">${ce.toFixed(3)} m</div></div><div class="ri"><div class="rl">既知終点BM</div><div class="rv">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div class="ri"><div class="rl">閉合差</div><div class="rv ${cl!==null?(Math.abs(cl)<=al?'ok':'ng'):''}">${cl!==null?((cl*1000).toFixed(1)+' mm'):'—'}</div></div></div>
-${hasRet?`<h2>往復比較</h2><table><thead><tr><th style="text-align:left;">項目</th><th>往路</th><th>復路</th><th>判定</th></tr></thead><tbody><tr><td>総高低差(m)</td><td>${out.diff.toFixed(4)}</td><td>${ret.diff.toFixed(4)}</td><td></td></tr><tr><td>往復較差</td><td colspan="2" style="text-align:center;font-weight:500;${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}">${(korsa*1000).toFixed(1)} mm</td><td style="${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}font-weight:500;">${korsaOK===null?'許容値未入力':(korsaOK?'合格 ✓':'不合格 ✗')}</td></tr><tr><td>許容較差</td><td colspan="2" style="text-align:center;">${alMM!==null?'±'+alMM.toFixed(0)+' mm':'—'}</td><td></td></tr><tr><td>最確値</td><td colspan="2" style="text-align:center;font-weight:500;font-size:11pt;">${best.toFixed(4)} m</td><td></td></tr></tbody></table>`:''}
+${!hasRet?'':(isLoopRoute()
+  ? `<h2>周回の比較</h2><table><thead><tr><th style="text-align:left;">項目</th><th>1周目</th><th>2周目</th><th>判定</th></tr></thead><tbody><tr><td>総高低差(m)</td><td>${out.diff.toFixed(4)}</td><td>${ret.diff.toFixed(4)}</td><td></td></tr><tr><td>往復較差</td><td colspan="2" style="text-align:center;">ループのため判定しません</td><td style="font-weight:500;">環閉合差と測点別比較で確認</td></tr></tbody></table>`
+  : `<h2>往復比較</h2><table><thead><tr><th style="text-align:left;">項目</th><th>往路</th><th>復路</th><th>判定</th></tr></thead><tbody><tr><td>総高低差(m)</td><td>${out.diff.toFixed(4)}</td><td>${ret.diff.toFixed(4)}</td><td></td></tr><tr><td>往復較差</td><td colspan="2" style="text-align:center;font-weight:500;${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}">${(korsa*1000).toFixed(1)} mm</td><td style="${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}font-weight:500;">${korsaOK===null?'許容値未入力':(korsaOK?'合格 ✓':'不合格 ✗')}</td></tr><tr><td>許容較差</td><td colspan="2" style="text-align:center;">${alMM!==null?'±'+alMM.toFixed(0)+' mm':'—'}</td><td></td></tr><tr><td>最確値</td><td colspan="2" style="text-align:center;font-weight:500;font-size:11pt;">${best.toFixed(4)} m</td><td></td></tr></tbody></table>`)}
 <h2>現場メモ</h2><div class="memo">${esc(document.getElementById('memo').value||'（記録なし）')}</div>
 <div class="sign"><div class="sbox">作業者</div><div class="sbox">検査者</div><div class="sbox">承認</div></div>
 ${freeFooter}
@@ -5569,7 +5732,10 @@ function buildPrev(){
     L.push((r.point||'—').padEnd(10)+(r.bs!==''?parseFloat(r.bs).toFixed(3):'—').padStart(7)+(r.fs!==''?parseFloat(r.fs).toFixed(3):'—').padStart(8)+(r.is_!==''?parseFloat(r.is_).toFixed(3):'—').padStart(8)+(ihD||'—').padStart(8)+(ghV!==''?parseFloat(ghV).toFixed(3):'—').padStart(8)+gps+ph);});
   L.push('------------------------------',`ΣBS=${sBS.toFixed(3)}  ΣFS=${sFS.toFixed(3)}  差=${diff.toFixed(3)}`,`実測終点BM=${ce.toFixed(3)} m`);
   if(document.getElementById('bm-e').value)L.push(`閉合差=${cl!==null?(cl*1000).toFixed(1)+' mm':'—'}`);
-  if(rowsReturn.some(r=>r.bs!==''||r.fs!=='')){const out=calcDir(rows),ret=calcDir(rowsReturn);const{korsa,best}=ofukuStats(out,ret);L.push(`往復較差=${(korsa*1000).toFixed(1)} mm  最確値=${best.toFixed(4)} m`);}
+  if(rowsReturn.some(r=>r.bs!==''||r.fs!=='')){
+    if(isLoopRoute())L.push('往復較差=ループのため判定しません');
+    else{const out=calcDir(rows),ret=calcDir(rowsReturn);const{korsa,best}=ofukuStats(out,ret);L.push(`往復較差=${(korsa*1000).toFixed(1)} mm  最確値=${best.toFixed(4)} m`);}
+  }
   L.push('==============================');
   prevEl.textContent=L.join('\n');
 }
@@ -5685,7 +5851,7 @@ document.addEventListener('focusout',()=>{ setTimeout(()=>{ try{ flushPendingRen
 // 文字サイズボタンの初期表示
 try{ markTxSizeButtons(); }catch(e){}
 // 操作方法の案内（端末ごと）
-try{ renderHowTo(); slimKbBar(); }catch(e){}
+try{ renderHowTo(); applyHowToState(); slimKbBar(); }catch(e){}
 </script>
 
 <!-- 診断パネル：URLの末尾に #debug を付けたときだけ表示する。
