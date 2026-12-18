@@ -604,13 +604,31 @@ function defineTests(){
     //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い
     //   type="text"       … 文字キーボード。「あいう」で開くことがある
     //   type="number"     … 「123」の面で開き、🎤も「−」もある ← これを使う
-    check('数値セルは数値入力の欄で、10キー指定は付けない', () => {
+    check('数値セルのキーボードを切り替えられる', () => {
+      // 文字＝音声入力が安定する／数字で開く＝はじめから123の面
+      // どちらも10キー指定（inputmode）は付けない。付けると🎤も「−」も消えるため。
       ev("openRoute(routes[0].id)");
       ev("rows=[{id:1,point:'BM1',bs:'1.526',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
-      ev("renderTbl()");
-      const el = W.document.getElementById('ni-1-bs');
-      eq(el.type, 'number', 'セルの種類');
-      eq(el.getAttribute('inputmode'), null, 'inputmodeを付けない（付けると🎤と「−」が消える）');
+      const before = ev("localStorage.getItem('suijun_cell_kb')");
+      try{
+        ev("setCellKbMode('text')");
+        eq(W.document.getElementById('ni-1-bs').type, 'text', '文字のとき');
+        eq(W.document.getElementById('ni-1-bs').getAttribute('inputmode'), null, '10キー指定は付けない');
+        ev("setCellKbMode('number')");
+        eq(W.document.getElementById('ni-1-bs').type, 'number', '数字で開くとき');
+        eq(W.document.getElementById('ni-1-bs').getAttribute('inputmode'), null, '10キー指定は付けない');
+      } finally {
+        if(before === null) ev("localStorage.removeItem('suijun_cell_kb')");
+        else ev("localStorage.setItem('suijun_cell_kb'," + JSON.stringify(before) + ")");
+        ev("renderTblNow()");
+      }
+    });
+
+    check('既定は文字キーボード（音声が安定するほう）', () => {
+      const before = ev("localStorage.getItem('suijun_cell_kb')");
+      ev("localStorage.removeItem('suijun_cell_kb')");
+      eq(ev("cellKbMode()"), 'text', '既定の種類');
+      if(before !== null) ev("localStorage.setItem('suijun_cell_kb'," + JSON.stringify(before) + ")");
     });
 
     check('セルに入っても値が消えない', () => {

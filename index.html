@@ -499,6 +499,12 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <button type="button" onclick="setDisplay('accent','black')">黒</button>
       </div>
       <div class="dsp-note">画面の色だけが変わります。PDFやCSVの出力は変わりません。</div>
+      <div class="dsp-label" style="margin-top:14px;">数値セルのキーボード</div>
+      <div class="dsp-row" id="dsp-cellkb">
+        <button type="button" onclick="setCellKbMode('text')">文字</button>
+        <button type="button" onclick="setCellKbMode('number')">数字で開く</button>
+      </div>
+      <div class="dsp-note"><b>文字</b>＝音声入力が安定します。かなの画面で開いたら、キーボード左下の「あいう／123」で数字に切り替えてください。<br><b>数字で開く</b>＝はじめから数字の面で開きますが、iPhoneで音声入力の値が二重になることがあります（「3.562」が「33.562」）。</div>
 
     </div>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);" onclick="resetDisplay()">既定に戻す</button>
@@ -1415,7 +1421,7 @@ function resetDisplay(){
 }
 function showDisplay(){
   applyDisplay(loadDisplay());
-  try{ showBuild(); }catch(e){}
+  try{ showBuild(); markCellKbButtons(); }catch(e){}
   document.getElementById('display-modal').style.display='flex';
 }
 function closeDisplay(){ document.getElementById('display-modal').style.display='none'; }
@@ -1696,6 +1702,7 @@ function selAll(el){
 // 捨てられるため、以前のように欄を空にしておく必要がない。
 function prepCell(el){
   if(!el)return;
+  try{ vlog('セルに入った 種類='+el.type+' 値='+JSON.stringify(el.value)); }catch(e){}
   try{ el.select(); }catch(e){}
 }
 // セルから離れたときの整え。
@@ -1736,6 +1743,7 @@ function finishCell(el,idx,field){
   delete el.dataset.prev;
   if(el.value===''){ updateField(idx,field,''); flushPendingRender(); return; }
   const v=normCellValue(el.value);
+  try{ vlog('確定 '+JSON.stringify(el.value)+' → '+JSON.stringify(v)); }catch(e){}
   if(v!==el.value)el.value=v;
   updateField(idx,field,el.value);
   flushPendingRender();
@@ -2491,6 +2499,9 @@ function updateField(idx,field,val){getCurRows()[idx][field]=val;markDirty();upd
 // 音声入力・日本語変換の途中では、数えている最中の文字が流れてくる。
 // その都度ここで値を書き戻すと端末が混乱するので、確定するまでは何もしない。
 function onCellInput(ev,idx,field,el){
+  // 端末が何を書き込んできたかを控える。音声入力で値が二重になる症状を
+  // 推測でなく記録で追うため（⚙→表示設定→音声入力の診断 で見られる）。
+  try{ vlog('入力 '+JSON.stringify(el.value)+(ev&&ev.isComposing?' (変換中)':'')); }catch(e){}
   if(ev&&ev.isComposing)return;
   // 入力中は、来た文字をそのまま控えるだけ。ここで「1」を「1.000」などに
   // 整えてしまうと、端末が続きの文字をそこに足してきて壊れる。
@@ -3066,16 +3077,40 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-18a';
+const APP_BUILD='2026-12-18b';
 // 数値セルの入力欄の種類。
-// iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
-//   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）
-//   type="text"       … 文字キーボード。🎤はあるが「あいう」で開くことがある
-//   type="number"     … 文字キーボードだが「123」の面で開く。🎤も「−」もある
-// 事業損失の調査では逆さ標尺のマイナス読みが頻繁に出るので、
-// 「−」が打てない10キーは使えない。type="number" を使う。
+// iPhoneのキーボードは、指定の仕方で出方が変わる。
+//   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
+//   type="text"       … 文字キーボード。「あいう」で開くことがあるが、音声入力が安定する
+//   type="number"     … 「123」の面で開くが、音声入力で値が二重になる報告がある
+//                       （「3.562」が「33.562」になる）
+// どちらを取るかは使い方次第なので、設定で選べるようにする。
+// 値が壊れるほうが影響が大きいので、既定は文字キーボード。
+function cellKbMode(){
+  try{
+    const v=localStorage.getItem('suijun_cell_kb');
+    if(v==='number'||v==='text')return v;
+  }catch(e){}
+  return 'text';
+}
+function setCellKbMode(m){
+  if(m!=='text'&&m!=='number')return;
+  try{ localStorage.setItem('suijun_cell_kb',m); }catch(e){}
+  markCellKbButtons();
+  try{ _settleUntil=0; _pendingRender=false; renderTblNow(); }catch(e){}
+}
+function markCellKbButtons(){
+  const row=document.getElementById('dsp-cellkb');
+  if(!row)return;
+  const m=cellKbMode(), order=['text','number'];
+  Array.prototype.forEach.call(row.querySelectorAll('button'),function(b,i){
+    b.classList.toggle('on',order[i]===m);
+  });
+}
 function cellInputAttrs(){
-  return 'type="number" step="0.001"';
+  return cellKbMode()==='number'
+    ? 'type="number" step="0.001"'
+    : 'type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"';
 }
 // 以前あった「セルを直接読み上げる」設定は、type="number" でも🎤が出るため不要になった。
 function cellVoice(){ return true; }
