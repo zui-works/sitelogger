@@ -790,6 +790,36 @@ function defineTests(){
       ev("setDir('out')");
     });
 
+    check('スクロールしても候補がセルからずれない', async () => {
+      // 以前は画面に固定してスクロールのたびにJSで位置を合わせており、
+      // 指の動きに一拍遅れてフラフラしていた。
+      // ページ上の座標に置けば、スクロールでは紙と一緒に動く。
+      ev("openRoute(routes[0].id)");
+      const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});
+      const out = [], ret = [];
+      for(let i=0;i<14;i++){ out.push(mk(i+1,'P'+i,'1.2','0.8')); ret.push(mk(100+i,'','','')); }
+      ev("rows=" + JSON.stringify(out));
+      ev("rowsReturn=" + JSON.stringify(ret));
+      ev("setDir('ret')");
+      ev("focusPi(0,100)");
+      await sleep(150);          // 出したあとの置き直し（60ms後）が済むのを待つ
+      const box = W.document.getElementById('pt-sug');
+      const cell = () => W.document.getElementById('pi-100');
+      const gap = () => {
+        const b = box.getBoundingClientRect(), c = cell().getBoundingClientRect();
+        return Math.round(b.left - c.left) + ',' + Math.round(b.top - c.top);
+      };
+      const first = gap();
+      for(const y of [40, 120, 240, 400, 0]){
+        W.scrollTo(0, y);
+        await sleep(40);
+        eq(gap(), first, 'スクロール位置 ' + y + 'px でのセルとの位置関係');
+      }
+      W.scrollTo(0, 0);
+      ev("setDir('out')");
+    });
+
+
     check('計測が空なら、向きを押すと測点名もその並びで入る', () => {
       ev("openRoute(routes[0].id)");
       const mk = (id,pt,bs,fs) => ({id,point:pt,bs,fs,is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null});

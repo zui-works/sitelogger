@@ -274,8 +274,11 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
    iPhoneではまず出ないため、押せるボタンとして自前で並べる。 */
 #kb-bar{display:none;position:fixed;left:0;right:0;top:0;z-index:300;background:var(--color-background-primary);border-bottom:2px solid var(--color-border-secondary);box-shadow:0 2px 10px rgba(0,0,0,.10);padding:8px 16px;padding-top:calc(8px + env(safe-area-inset-top));flex-direction:column;align-items:stretch;gap:7px;}
 #kb-row1{display:flex;flex-direction:row;align-items:center;gap:8px;}
-/* 測点名の候補。画面上部に出すと気づかれないので、押したセルのすぐ下に出す。 */
-#pt-sug{display:none;position:fixed;z-index:310;flex-wrap:wrap;gap:5px;max-width:92vw;
+/* 測点名の候補。押したセルのすぐ下（入らなければ上）に出す。
+   position:fixed にしてスクロールのたびにJSで位置を合わせていたときは、
+   指の動きに一拍遅れてフラフラしていた。ページ上の座標に置けば、
+   スクロールでは紙と一緒に動くので、計算も追従もいらない。 */
+#pt-sug{display:none;position:absolute;z-index:310;flex-wrap:wrap;gap:5px;max-width:92vw;
   background:var(--color-background-primary);border:1px solid var(--color-border-secondary);
   border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:7px 8px;max-height:104px;overflow-y:auto;}
 #pt-sug button{font-size:13px;padding:7px 13px;border-radius:999px;border:0.5px solid var(--color-border-secondary);background:var(--color-background-secondary);color:var(--color-text-primary);font-family:inherit;cursor:pointer;white-space:nowrap;}
@@ -2910,6 +2913,8 @@ function fillPointChips(current,rid){
   box.style.display='flex';
   positionPointChips();
 }
+// 置くのは一度だけ。ページ上の座標で置くので、あとはスクロールしても
+// 拡大しても、セルと一緒に動く（位置を計算し直す必要がない）。
 function positionPointChips(){
   const box=document.getElementById('pt-sug');
   if(!box||box.style.display==='none'||_sugRid===null)return;
@@ -2917,15 +2922,17 @@ function positionPointChips(){
   if(!el){ hidePointChips(); return; }
   const r=el.getBoundingClientRect();
   if(r.width===0&&r.height===0){ hidePointChips(); return; }
+  const sx=window.scrollX||window.pageXOffset||0;
+  const sy=window.scrollY||window.pageYOffset||0;
   const w=box.offsetWidth||200, h=box.offsetHeight||44;
   const vv=window.visualViewport;
-  const vh=vv?vv.height:window.innerHeight;
-  const vw=vv?vv.width:window.innerWidth;
-  // 下に入らなければ上に出す（キーボードで隠れないように）
+  const vh=vv?vv.height:window.innerHeight;   // キーボードを除いた見える高さ
+  const docW=document.documentElement.clientWidth;
+  // 見えている範囲の下に入らなければ、セルの上に出す
   let top=r.bottom+6;
-  if(top+h>vh-8)top=Math.max(6,r.top-h-6);
-  box.style.top=top+'px';
-  box.style.left=Math.max(6,Math.min(r.left,vw-w-6))+'px';
+  if(top+h>vh-8)top=r.top-h-6;
+  box.style.top=Math.max(4,top+sy)+'px';
+  box.style.left=Math.max(6,Math.min(r.left+sx,docW-w-6))+'px';
 }
 function hidePointChips(){
   const box=document.getElementById('pt-sug');
@@ -3059,7 +3066,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-17k';
+const APP_BUILD='2026-12-18a';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が3通りに分かれる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使えない）
@@ -5950,12 +5957,12 @@ updateWorkerDatalist();
 try{ initObsScrollUI(); }catch(e){}
 // どのセルからも離れたら、溜めていた表の描き直しを流す
 document.addEventListener('focusout',()=>{ setTimeout(()=>{ try{ flushPendingRender(); }catch(e){} },800); });
-// 候補の位置を画面の動きに追従させる
-window.addEventListener('scroll',()=>{ try{ positionPointChips(); }catch(e){} },{passive:true});
+// スクロール中に位置を計算し直す見張りは置かない。
+// ページ上の座標に置いてあるので、スクロールでは紙と一緒に動く。
+// 画面の大きさが変わったとき（回転・キーボードの開閉）だけ置き直す。
 window.addEventListener('resize',()=>{ try{ positionPointChips(); }catch(e){} });
 if(window.visualViewport){
   window.visualViewport.addEventListener('resize',()=>{ try{ positionPointChips(); }catch(e){} });
-  window.visualViewport.addEventListener('scroll',()=>{ try{ positionPointChips(); }catch(e){} });
 }
 // 文字サイズボタンの初期表示
 try{ markTxSizeButtons(); }catch(e){}
