@@ -504,7 +504,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
         <button type="button" onclick="setCellKbMode('text')">文字</button>
         <button type="button" onclick="setCellKbMode('number')">数字で開く</button>
       </div>
-      <div class="dsp-note"><b>文字</b>＝音声入力が安定します。かなの画面で開いたら、キーボード左下の「あいう／123」で数字に切り替えてください。<br><b>数字で開く</b>＝はじめから数字の面で開きますが、iPhoneで音声入力の値が二重になることがあります（「3.562」が「33.562」）。</div>
+      <div class="dsp-note"><b>数字で開く</b>（既定）＝はじめから数字の面で開きます。読み上げるときは上の <b>🎤</b> を押すと、そのセルだけ文字キーボードに切り替わります。<br><b>文字</b>＝はじめから文字キーボードで開きます。かなの画面で開いたら左下の「あいう／123」で切り替えてください。</div>
 
     </div>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);" onclick="resetDisplay()">既定に戻す</button>
@@ -1745,11 +1745,12 @@ function finishCell(el,idx,field){
     delete el.dataset.ph;
   }
   delete el.dataset.prev;
-  if(el.value===''){ updateField(idx,field,''); flushPendingRender(); return; }
+  if(el.value===''){ updateField(idx,field,''); restoreCellKb(el); flushPendingRender(); return; }
   const v=normCellValue(el.value);
   try{ vlog('確定 '+JSON.stringify(el.value)+' → '+JSON.stringify(v)); }catch(e){}
   if(v!==el.value)el.value=v;
   updateField(idx,field,el.value);
+  restoreCellKb(el);          // 文字に切り替えていたら数字に戻す
   flushPendingRender();
 }
 
@@ -3023,9 +3024,60 @@ function showSignBtn(on){
   if(b)b.style.display=on?'':'none';
 }
 
+// いま入力しているセルの要素
+function currentCellEl(){
+  if(!activeKb)return null;
+  if(activeKb.kind==='field')return document.getElementById(activeKb.id);
+  if(activeKb.field==='point')return document.getElementById('pi-'+activeKb.rid);
+  if(activeKb.field==='distBs'||activeKb.field==='distFs')return null;
+  return document.getElementById('ni-'+activeKb.rid+'-'+activeKb.field);
+}
+// バーの🎤に短い案内を出す
+function kbHint(msg){
+  const lbl=document.getElementById('kb-label');
+  if(!lbl)return;
+  const o=lbl.textContent;
+  lbl.textContent=msg;
+  setTimeout(()=>{ if(lbl.textContent===msg)lbl.textContent=o; },3000);
+}
+// 数字キーボードの面には🎤が無い。押されたときだけ、そのセルを
+// 文字キーボード（🎤つき）に切り替える。入力が済んだら数字に戻す。
+// セルを文字のままにしておくと手打ちがしづらく、数字のままだと
+// iPhoneの音声入力で値が二重になるため、押した時だけ切り替える。
+function switchCellToTextKb(){
+  const el=currentCellEl();
+  if(!el||el.type!=='number')return false;
+  el.dataset.wasNumber='1';
+  el.type='text';
+  el.setAttribute('autocomplete','off');
+  el.setAttribute('autocorrect','off');
+  el.setAttribute('autocapitalize','off');
+  el.setAttribute('spellcheck','false');
+  try{ el.focus(); const n=(el.value||'').length; el.setSelectionRange(n,n); }catch(e){}
+  try{ vlog('セルを文字キーボードに切り替えた'); }catch(e){}
+  kbHint('🎤 キーボードの🎤で読み上げてください');
+  return true;
+}
+// 入力が済んだら数字キーボードに戻す
+function restoreCellKb(el){
+  if(!el||!el.dataset||el.dataset.wasNumber!=='1')return;
+  delete el.dataset.wasNumber;
+  try{ el.type='number'; el.setAttribute('step','0.001'); }catch(e){}
+}
+
 // バーの🎤：フォーカス中のセルに応じて音声入力を開始
 function kbVoice(){
   if(!activeKb)return;
+  // 端末のキーボードで読み上げる方式（iPhone）のとき
+  if(voiceMode()==='keyboard'){
+    if(switchCellToTextKb())return;             // 数値セル → 文字キーボードに切り替え
+    const el=currentCellEl();
+    if(el&&el.type==='text'){                   // もともと文字のセル
+      try{ el.focus(); }catch(e){}
+      kbHint('🎤 キーボードの🎤で読み上げてください');
+      return;
+    }
+  }
   if(activeKb.kind==='field') startVoiceField(activeKb.id,activeKb.mode);
   else if(activeKb.field==='point') startVoicePoint(activeKb.rid);
   else startVoice(activeKb.rid,activeKb.field);
@@ -3081,7 +3133,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-20a';
+const APP_BUILD='2026-12-20b';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -3095,7 +3147,7 @@ function cellKbMode(){
     const v=localStorage.getItem('suijun_cell_kb');
     if(v==='number'||v==='text')return v;
   }catch(e){}
-  return 'text';
+  return 'number';
 }
 function setCellKbMode(m){
   if(m!=='text'&&m!=='number')return;

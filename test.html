@@ -634,6 +634,66 @@ function defineTests(){
     //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い
     //   type="text"       … 文字キーボード。「あいう」で開くことがある
     //   type="number"     … 「123」の面で開き、🎤も「−」もある ← これを使う
+    check('🎤を押すとそのセルだけ文字キーボードになり、済んだら数字に戻る', async () => {
+      // 数字の面には🎤が無く、文字のままだと手打ちがしづらい。
+      // 押したときだけ切り替えることで、手打ちも音声も成り立たせる。
+      const realUA = W.navigator.userAgent;
+      const beforeKb = ev("localStorage.getItem('suijun_cell_kb')");
+      try{
+        Object.defineProperty(W.navigator, 'userAgent',
+          {get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.0 Mobile Safari/604.1', configurable: true});
+        ev("setCellKbMode('number')");
+        ev("openRoute(routes[0].id)");
+        ev("rows=[{id:1,point:'No.5',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        const el = () => W.document.getElementById('ni-1-fs');
+        eq(el().type, 'number', 'タップしたときは数字キーボード');
+        ev("focusNi(0,'fs',1)");
+        ev("kbVoice()");
+        eq(el().type, 'text', '🎤を押すと文字キーボードになる');
+        eq(W.document.activeElement, el(), 'セルに入ったまま');
+        // 読み上げ（途中経過 → 確定）を再現
+        el().value = '3';
+        el().dispatchEvent(new W.Event('input', {bubbles:true}));
+        await sleep(40);
+        el().value = '3.562';
+        el().dispatchEvent(new W.Event('input', {bubbles:true}));
+        el().blur();
+        await sleep(900);
+        eq(W.document.getElementById('ni-1-fs').value, '3.562', '二重にならない');
+        eq(ev("rows[0].fs"), '3.562', '保存された値');
+        eq(W.document.getElementById('ni-1-fs').type, 'number', '済んだら数字に戻る');
+      } finally {
+        Object.defineProperty(W.navigator, 'userAgent', {get: () => realUA, configurable: true});
+        if(beforeKb === null) ev("localStorage.removeItem('suijun_cell_kb')");
+        else ev("localStorage.setItem('suijun_cell_kb'," + JSON.stringify(beforeKb) + ")");
+        ev("renderTblNow()");
+      }
+    });
+
+    check('値を入れずに離れても数字キーボードに戻る', async () => {
+      const realUA = W.navigator.userAgent;
+      const beforeKb = ev("localStorage.getItem('suijun_cell_kb')");
+      try{
+        Object.defineProperty(W.navigator, 'userAgent',
+          {get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.0 Mobile Safari/604.1', configurable: true});
+        ev("setCellKbMode('number')");
+        ev("rows=[{id:1,point:'No.5',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+        ev("renderTbl()");
+        ev("focusNi(0,'bs',1)");
+        ev("kbVoice()");
+        eq(W.document.getElementById('ni-1-bs').type, 'text', '切り替わる');
+        W.document.getElementById('ni-1-bs').blur();
+        await sleep(900);
+        eq(W.document.getElementById('ni-1-bs').type, 'number', '戻る');
+      } finally {
+        Object.defineProperty(W.navigator, 'userAgent', {get: () => realUA, configurable: true});
+        if(beforeKb === null) ev("localStorage.removeItem('suijun_cell_kb')");
+        else ev("localStorage.setItem('suijun_cell_kb'," + JSON.stringify(beforeKb) + ")");
+        ev("renderTblNow()");
+      }
+    });
+
     check('数値セルのキーボードを切り替えられる', () => {
       // 文字＝音声入力が安定する／数字で開く＝はじめから123の面
       // どちらも10キー指定（inputmode）は付けない。付けると🎤も「−」も消えるため。
@@ -654,10 +714,10 @@ function defineTests(){
       }
     });
 
-    check('既定は文字キーボード（音声が安定するほう）', () => {
+    check('既定は数字で開く', () => {
       const before = ev("localStorage.getItem('suijun_cell_kb')");
       ev("localStorage.removeItem('suijun_cell_kb')");
-      eq(ev("cellKbMode()"), 'text', '既定の種類');
+      eq(ev("cellKbMode()"), 'number', '既定の種類');
       if(before !== null) ev("localStorage.setItem('suijun_cell_kb'," + JSON.stringify(before) + ")");
     });
 
