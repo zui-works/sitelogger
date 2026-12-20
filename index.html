@@ -1123,6 +1123,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
   <button class="kb-btn" id="kb-ocr" onpointerdown="event.preventDefault()" onclick="kbOcr()">📷 液晶</button>
   <button class="kb-btn p" onclick="blurKb()">完了</button>
   </div>
+  <div id="kb-hint"></div>
 </div>
 
 <!-- バックアップ・復元 -->
@@ -2863,7 +2864,7 @@ function showKbBar(){
 
 function hideKbBar(){
   clearTimeout(kbHideTimer);
-  try{ hidePointChips(); }catch(e){}
+  try{ hidePointChips(); clearKbHint(); }catch(e){}
   const bar=document.getElementById('kb-bar');
   bar.classList.remove('open');
   bar.style.display='none';
@@ -3032,13 +3033,21 @@ function currentCellEl(){
   if(activeKb.field==='distBs'||activeKb.field==='distFs')return null;
   return document.getElementById('ni-'+activeKb.rid+'-'+activeKb.field);
 }
-// バーの🎤に短い案内を出す
-function kbHint(msg){
-  const lbl=document.getElementById('kb-label');
-  if(!lbl)return;
-  const o=lbl.textContent;
-  lbl.textContent=msg;
-  setTimeout(()=>{ if(lbl.textContent===msg)lbl.textContent=o; },3000);
+// バーに短い案内を出す。
+// 見出し欄に出すとボタンに押されて文字が切れるので、専用の行に出す。
+let _kbHintT=null;
+function kbHint(msg,ms){
+  const el=document.getElementById('kb-hint');
+  if(!el)return;
+  el.textContent=msg;
+  el.style.display='';
+  if(_kbHintT)clearTimeout(_kbHintT);
+  _kbHintT=setTimeout(()=>{ _kbHintT=null; el.style.display='none'; el.textContent=''; },ms||3500);
+}
+function clearKbHint(){
+  const el=document.getElementById('kb-hint');
+  if(_kbHintT){clearTimeout(_kbHintT);_kbHintT=null;}
+  if(el){el.style.display='none';el.textContent='';}
 }
 // 入力中にキーボードの種類を切り替える方式（数字で開き、🎤で文字に変える）は
 // iPhoneで実用にならなかったため取りやめた。種類は設定で固定して使う。
@@ -3583,8 +3592,7 @@ function runVoice(onText,retry){
     if(!heard&&lbl&&activeKb===kbAtStart){
       // 無言で終わると「押しても反応しない」ようにしか見えない。
       // 何が起きたかを その場に短く出す。
-      lbl.textContent='🎤 聞き取れませんでした（もう一度）';
-      setTimeout(()=>{ if(lbl&&lbl.textContent.indexOf('聞き取れません')>=0)lbl.textContent=origLbl; },2500);
+      kbHint('🎤 聞き取れませんでした。もう一度押してください');
     }
   };
 
@@ -3606,7 +3614,7 @@ function runVoice(onText,retry){
     rst(true);
     const n=(retry||0);
     if(n<5)setTimeout(()=>{ runVoice(onText,n+1); },120);
-    else if(lbl)lbl.textContent='🎤 もう一度押してください';
+    else kbHint('🎤 もう一度押してください');
     return;
   }
 
@@ -3621,8 +3629,7 @@ function runVoice(onText,retry){
     const next=fallbackVoiceMode(); // 次回は別の方式で試す
     rst(true);
     if(lbl&&activeKb===kbAtStart){
-      lbl.textContent='🎤 応答なし → '+(next.indexOf('compat')===0?'別の方式':'通常の方式')+'で再試行を';
-      setTimeout(()=>{ if(lbl&&lbl.textContent.indexOf('応答なし')>=0)lbl.textContent=origLbl; },3500);
+      kbHint('🎤 応答がありません。'+(next.indexOf('compat')===0?'別の方式':'通常の方式')+'でもう一度押してください');
     }
   },7000);
 }

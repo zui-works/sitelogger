@@ -621,6 +621,31 @@ function defineTests(){
       }
     });
 
+    check('バーの案内が見出しに押されて切れない', () => {
+      // 見出し欄に案内を出していたときは、ボタンに押されて「キーボードの…」と切れていた
+      ev("openRoute(routes[0].id)");
+      ev("rows=[{id:1,point:'No.5',bs:'',fs:'',is_:'',distBs:'',distFs:'',lat:null,lon:null,acc:null,photo:null}]");
+      ev("renderTbl()");
+      ev("focusNi(0,'fs',1)");
+      ev("kbHint('🎤 キーボードの🎤で読み上げてください')");
+      const hint = W.document.getElementById('kb-hint');
+      const label = W.document.getElementById('kb-label');
+      ok(W.getComputedStyle(hint).display !== 'none', '案内が出る');
+      eq(hint.textContent, '🎤 キーボードの🎤で読み上げてください', '全文が入っている');
+      ok(hint.scrollWidth <= hint.clientWidth + 1, '案内が切れていない');
+      eq(label.textContent, 'No.5 — 前視 FS', '見出しは見出しのまま');
+      ev("clearKbHint()");
+      eq(W.getComputedStyle(hint).display, 'none', '消せる');
+    });
+
+    check('バーを閉じると案内も消える', () => {
+      ev("focusNi(0,'fs',1)");
+      ev("kbHint('テスト')");
+      ok(W.getComputedStyle(W.document.getElementById('kb-hint')).display !== 'none', '出ている');
+      ev("hideKbBar()");
+      eq(W.getComputedStyle(W.document.getElementById('kb-hint')).display, 'none', '一緒に消える');
+    });
+
     check('診断に必要なことが出そろっている', () => {
       const t = ev("voiceDiagText()");
       ['アプリの版', '開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {
