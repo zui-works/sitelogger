@@ -553,14 +553,18 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
     </div>
     <div style="padding:4px 20px 8px;">
       <div id="vd-body" style="font-size:12px;line-height:1.7;color:var(--color-text-primary);white-space:pre-wrap;word-break:break-all;background:var(--color-background-secondary);border-radius:10px;padding:10px 12px;max-height:46vh;overflow:auto;font-family:var(--font-mono);"></div>
-      <div class="dsp-label" style="margin-top:14px;">録音方式</div>
+      <div class="dsp-label" style="margin-top:14px;" id="vd-mode-label">録音方式</div>
+      <div id="vd-ios-note" style="display:none;font-size:12px;line-height:1.7;color:var(--color-text-primary);background:var(--color-background-secondary);border-radius:10px;padding:10px 12px;margin-top:4px;">
+        iPhoneでは<b>端末のキーボードの音声入力</b>を使います。数値セルや測点名のセルをタップして、キーボードの下にある 🎤 を押してください。<br>
+        <span style="color:var(--color-text-secondary);">ブラウザの音声認識はiPhoneでは1回しか動かないため、使っていません。</span>
+      </div>
       <div class="dsp-row" id="vd-mode">
         <button type="button" onclick="pickVoiceMode('keyboard')">キーボード</button>
         <button type="button" onclick="pickVoiceMode('normal')">通常</button>
         <button type="button" onclick="pickVoiceMode('compatA')">互換A</button>
         <button type="button" onclick="pickVoiceMode('compatB')">互換B</button>
       </div>
-      <div class="dsp-note"><b>キーボード</b>＝入力欄を開いて、端末のキーボードに付いている🎤で読み上げます（iPhone向け・確実）。<b>通常</b>＝ブラウザの音声認識。速いですが端末を選びます（Android向け）。<b>互換A・互換B</b>＝ブラウザの音声認識の別のやり方です。通常・互換で応答が無かったときは、次回から自動で別のものに切り替えます。</div>
+      <div class="dsp-note" id="vd-mode-note"><b>キーボード</b>＝入力欄を開いて、端末のキーボードに付いている🎤で読み上げます（iPhone向け・確実）。<b>通常</b>＝ブラウザの音声認識。速いですが端末を選びます（Android向け）。<b>互換A・互換B</b>＝ブラウザの音声認識の別のやり方です。通常・互換で応答が無かったときは、次回から自動で別のものに切り替えます。</div>
     </div>
     <button class="upgrade-btn-primary" onclick="copyVoiceDiag()">📋 この内容をコピー</button>
     <button class="upgrade-btn-primary" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="clearVoiceDiag()">記録を消す</button>
@@ -3077,7 +3081,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-18b';
+const APP_BUILD='2026-12-20a';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -3163,11 +3167,13 @@ function voiceModeStored(){
   return null;
 }
 function voiceMode(){
+  // iPhoneは、ブラウザの音声認識が1回成功するとそのページを開いている間は
+  // 二度と動かないことが実機の記録で確定している。どの方式でも同じだった。
+  // 選べるようにしておくと、間違って選んだときに無反応のまま
+  // マイクの許可も出ない状態になるだけなので、iPhoneでは選択そのものを無くす。
+  if(isIOS())return 'keyboard';
   const st=voiceModeStored();
   if(st&&st.src==='user')return st.mode;
-  // iPhoneはブラウザの音声認識が1回しか使えないため、端末のキーボードに
-  // 付いている音声入力を既定にする。自動で選ばれた値では上書きさせない。
-  if(isIOS())return 'keyboard';
   return st?st.mode:'normal';
 }
 // byUser=true のときだけ「利用者が自分で選んだ」として覚える
@@ -3221,6 +3227,22 @@ function voiceDiagText(){
 function renderVoiceDiag(){
   const el=document.getElementById('vd-body');
   if(el)el.textContent=voiceDiagText();
+  // iPhoneでは方式を選ばせない（選べると間違って無反応にできてしまう）
+  const iosNote=document.getElementById('vd-ios-note');
+  const modeLbl=document.getElementById('vd-mode-label');
+  const modeRow=document.getElementById('vd-mode');
+  const modeNote=document.getElementById('vd-mode-note');
+  if(isIOS()){
+    if(iosNote)iosNote.style.display='';
+    if(modeRow)modeRow.style.display='none';
+    if(modeNote)modeNote.style.display='none';
+    if(modeLbl)modeLbl.textContent='音声の入れ方';
+  }else{
+    if(iosNote)iosNote.style.display='none';
+    if(modeRow)modeRow.style.display='';
+    if(modeNote)modeNote.style.display='';
+    if(modeLbl)modeLbl.textContent='録音方式';
+  }
   const row=document.getElementById('vd-mode');
   if(row){
     const m=voiceMode();

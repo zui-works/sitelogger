@@ -591,6 +591,36 @@ function defineTests(){
       }
     });
 
+    check('iPhoneでは録音方式を選ばせない', () => {
+      // 選べると、間違って選んだときに無反応のままマイクの許可も出ない状態になる。
+      // iPhoneはブラウザの音声認識がそもそも1回しか動かないので、選択ごと無くす。
+      const realUA = W.navigator.userAgent;
+      try{
+        Object.defineProperty(W.navigator, 'userAgent',
+          {get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.0 Mobile Safari/604.1', configurable: true});
+        // 「自分で選んだ」設定が残っていても、キーボード方式になる
+        ev("localStorage.setItem('suijun_voice_mode','compatA')");
+        ev("localStorage.setItem('suijun_voice_mode_src','user')");
+        eq(ev("voiceMode()"), 'keyboard', '残っている設定を無視する');
+        ev("renderVoiceDiag()");
+        eq(W.getComputedStyle(W.document.getElementById('vd-mode')).display, 'none', '方式のボタンを出さない');
+        ok(W.getComputedStyle(W.document.getElementById('vd-ios-note')).display !== 'none', 'iPhone向けの説明を出す');
+      } finally {
+        Object.defineProperty(W.navigator, 'userAgent', {get: () => realUA, configurable: true});
+        ev("localStorage.removeItem('suijun_voice_mode')");
+        ev("localStorage.removeItem('suijun_voice_mode_src')");
+        ev("renderVoiceDiag()");
+      }
+    });
+
+    check('iPhone以外では今までどおり選べる', () => {
+      ev("renderVoiceDiag()");
+      if(!ev("isIOS()")){
+        eq(W.getComputedStyle(W.document.getElementById('vd-mode')).display, 'flex', '方式のボタンが出る');
+        eq(ev("voiceMode()"), 'normal', '既定は通常');
+      }
+    });
+
     check('診断に必要なことが出そろっている', () => {
       const t = ev("voiceDiagText()");
       ['アプリの版', '開き方', '端末', '音声認識', '録音方式', 'UA', '直近の記録'].forEach(k => {
