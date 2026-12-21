@@ -3765,9 +3765,10 @@ async function expPhotoReport(){
   if(btn){btn.textContent='生成中…';btn.disabled=true;}
   try{
     const repRows=await rowsForReport(rows,'out');
+    const repRet=await rowsForReport(rowsReturn,'ret');
     const res=await fetch(LICENSE_WORKER_BASE+'/export/photo-report',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,routeName,K,sb,rows:repRows}})
+      body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,routeName,K,sb,eb:parseFloat(document.getElementById('bm-e').value)||0,retDir:getRetDir(),rows:repRows,rowsReturn:repRet}})
     });
     const result=await res.json();
     if(result.ok){
@@ -3802,6 +3803,7 @@ async function shareData(){
   try{
     const key=getLicense(), deviceId=getDeviceId();
     const repRows=await rowsForReport(rows,'out');
+    const repRet=await rowsForReport(rowsReturn,'ret');
     const [csvRes, photoRes] = await Promise.all([
       fetch(LICENSE_WORKER_BASE+'/export/csv',{
         method:'POST',headers:{'Content-Type':'application/json'},
@@ -3809,7 +3811,7 @@ async function shareData(){
       }).then(r=>r.json()),
       fetch(LICENSE_WORKER_BASE+'/export/photo-report',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key,deviceId,data:{proj,date,worker,routeName,K,sb,rows:repRows}})
+        body:JSON.stringify({key,deviceId,data:{proj,date,worker,routeName,K,sb,eb,retDir:getRetDir(),rows:repRows,rowsReturn:repRet}})
       }).then(r=>r.json())
     ]);
     if(!csvRes.ok){alert(exportErrorMessage(csvRes.error));return;}
@@ -4171,6 +4173,8 @@ const PHOTO_MAX_SIDE=1600, PHOTO_QUALITY=0.75;
 // レポートに載せるときはさらに小さくてよい（印刷でも1000pxあれば十分）。
 // 送信量も減るので、現場の携帯回線での生成が速くなる。
 const REPORT_MAX_SIDE=1000, REPORT_QUALITY=0.7;
+// 液晶写真は数字が読めれば足りるので、測点写真より小さくしてレポートの容量を抑える。
+const OCR_REPORT_MAX_SIDE=600, OCR_REPORT_QUALITY=0.65;
 
 function handleRowPhoto(input,id){
   const file=input.files[0];if(!file)return;
@@ -4210,7 +4214,7 @@ async function rowsForReport(arr,dir){
       for(const f of ['bs','fs','is_']){
         const img=getOcrImg(d,r.id,f);
         if(!img)continue;
-        try{ ocr[f]=await shrinkImage(img,REPORT_MAX_SIDE,REPORT_QUALITY); }
+        try{ ocr[f]=await shrinkImage(img,OCR_REPORT_MAX_SIDE,OCR_REPORT_QUALITY); }
         catch(e){ ocr[f]=img; }
       }
       if(Object.keys(ocr).length)o.ocr=ocr;
