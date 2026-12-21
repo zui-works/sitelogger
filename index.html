@@ -3121,7 +3121,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-20c';
+const APP_BUILD='2026-12-21a';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -3764,7 +3764,7 @@ async function expPhotoReport(){
   const original=btn?btn.textContent:'';
   if(btn){btn.textContent='生成中…';btn.disabled=true;}
   try{
-    const repRows=await rowsForReport(rows);
+    const repRows=await rowsForReport(rows,'out');
     const res=await fetch(LICENSE_WORKER_BASE+'/export/photo-report',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,routeName,K,sb,rows:repRows}})
@@ -3801,7 +3801,7 @@ async function shareData(){
   let csv, htmlContent;
   try{
     const key=getLicense(), deviceId=getDeviceId();
-    const repRows=await rowsForReport(rows);
+    const repRows=await rowsForReport(rows,'out');
     const [csvRes, photoRes] = await Promise.all([
       fetch(LICENSE_WORKER_BASE+'/export/csv',{
         method:'POST',headers:{'Content-Type':'application/json'},
@@ -4195,16 +4195,27 @@ function rowsNoPhoto(arr){
 
 // 写真レポート用に、行の写真だけを小さく差し替えた配列を作る。
 // 以前に撮った大きい写真もここを通るので、過去のデータにも効く。
-async function rowsForReport(arr){
+async function rowsForReport(arr,dir){
+  const d=dir||'out';
   const out=[];
   for(const r of (arr||[])){
+    const o={...r};
     if(r&&r.photo){
-      let small=r.photo;
-      try{ small=await shrinkImage(r.photo,REPORT_MAX_SIDE,REPORT_QUALITY); }catch(e){}
-      out.push({...r,photo:small});
-    }else{
-      out.push(r);
+      try{ o.photo=await shrinkImage(r.photo,REPORT_MAX_SIDE,REPORT_QUALITY); }catch(e){}
     }
+    // OCRで読み取った欄の液晶写真も、測点写真とは別枠でレポートに載せる。
+    // 読み値の根拠が後から確認できるようにするため。
+    if(r&&r.id!=null){
+      const ocr={};
+      for(const f of ['bs','fs','is_']){
+        const img=getOcrImg(d,r.id,f);
+        if(!img)continue;
+        try{ ocr[f]=await shrinkImage(img,REPORT_MAX_SIDE,REPORT_QUALITY); }
+        catch(e){ ocr[f]=img; }
+      }
+      if(Object.keys(ocr).length)o.ocr=ocr;
+    }
+    out.push(o);
   }
   return out;
 }
