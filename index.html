@@ -1069,7 +1069,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
     <div class="card">
       <span class="slabel" style="margin-bottom:10px;">PDF 印刷・保存</span>
       <button class="xb p" id="btn-pdf" onclick="printReport()">📄 成果表 PDF（A4）</button>
-      <button class="xb" id="btn-sketch" onclick="proAction(printSketch)">🗺 スケッチ PDF（A4）</button>
+      <button class="xb" id="btn-sketch" onclick="proAction(printSketch)">🗺 スケッチをPDFにする</button>
       <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:14px;">新しいタブで開きます。印刷ダイアログで「PDFに保存」を選択。</div>
       <span class="slabel" style="margin-bottom:10px;">データエクスポート・共有</span>
       <button class="xb" id="btn-csv" onclick="proAction(expCSV)">📊 CSV（GPS座標含む）をダウンロード</button>
@@ -3121,7 +3121,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-21a';
+const APP_BUILD='2026-12-26a';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -5858,83 +5858,172 @@ ${freeFooter}
   const w=window.open('','_blank');if(!w){alert('ポップアップを許可してください');return;}
   w.document.write(html);w.document.close();w.focus();setTimeout(()=>w.print(),700);
 }
-function printSketch(){
-  saveDr();const proj=document.getElementById('proj').value||'スケッチ';
-  const imgs=pages.map(p=>{const c=document.createElement('canvas');c.width=W;c.height=H;const cx=c.getContext('2d');cx.drawImage(p.bg,0,0);cx.drawImage(p.dr,0,0);drawSkTexts(cx,p.texts,1);p.pins.forEach(pin=>{cx.save();cx.fillStyle='#E24B4A';cx.beginPath();cx.arc(pin.x,pin.y,11,0,Math.PI*2);cx.fill();cx.fillStyle='#fff';cx.font='bold 13px sans-serif';cx.textAlign='center';cx.textBaseline='middle';cx.fillText('+',pin.x,pin.y);const tw=pin.name.length*8.5+16;cx.fillStyle='rgba(226,75,74,0.9)';cx.fillRect(pin.x+13,pin.y-13,tw,17);cx.fillStyle='#fff';cx.font='12px sans-serif';cx.textAlign='left';cx.fillText(pin.name,pin.x+18,pin.y-1);cx.restore();});return c.toDataURL('image/png');});
-  const ph=imgs.map((s,i)=>`<div ${i>0?'style="page-break-before:always;"':''}><p style="font-size:9pt;color:#666;margin-bottom:5pt;">${esc(proj)} — スケッチ ${i+1}/${imgs.length}</p><img src="${s}" style="width:100%;max-height:235mm;object-fit:contain;display:block;"></div>`).join('');
-  const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>スケッチ</title><style>@page{size:A4;margin:15mm;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;margin:0;}h1{font-size:13pt;text-align:center;margin-bottom:8pt;border-bottom:1pt solid #333;padding-bottom:4pt;}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}}
-.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;padding-top:calc(6px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
-.sl-toolbar button{border:none;border-radius:8px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;padding:0 14px;min-height:36px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
-.sl-btn-back{background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.4)!important;}
-.sl-btn-print{background:#fff;color:#185FA5;}
-.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sl-toolbar-spacer{height:calc(50px + env(safe-area-inset-top));}
-@media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
-</style></head><body><div class="sl-toolbar">
-  <button class="sl-btn-back" onclick="window.close()">← 戻る</button>
-  <span class="sl-title">🗺 スケッチ PDF</span>
-  <button class="sl-btn-print" onclick="window.print()">🖨 印刷・PDF保存</button>
-</div>
-<div class="sl-toolbar-spacer"></div>
-<script>
-// 表はA4幅があるため、端末によってはページ全体が縮めて表示され、
-// 上の操作欄まで一緒に小さくなって押しづらくなる。
-// 操作欄だけは「いま見えている範囲」を基準に、原寸のまま置き直す。
-(function(){
-  var bar=document.querySelector('.sl-toolbar'), sp=document.querySelector('.sl-toolbar-spacer');
-  // 画面の表はそれぞれ横スクロールできる箱に入れる（印刷には影響しない）。
-  // このスクリプトは本文より前にあるので、読み込みが終わってから包む。
-  function wrapTables(){
-    try{
-      Array.prototype.forEach.call(document.querySelectorAll('body > table'),function(t){
-        var d=document.createElement('div'); d.className='sl-xscroll';
-        t.parentNode.insertBefore(d,t); d.appendChild(t);
-      });
-    }catch(e){}
-    if(typeof fit==='function')fit();
+// ===== スケッチPDF =====
+// iPhoneをホーム画面のアイコンから起動した場合、別ウィンドウを開いて
+// window.print() を呼んでも何も起きない。印刷画面に頼るのをやめ、
+// PDFそのものをこのアプリで組み立てて、共有または保存する。
+// 文字はPDFに直接書かず、キャンバスに描いてから画像として載せる
+// （PDFに日本語を書くには重いフォントの埋め込みが必要なため）。
+
+// JPEGのdata URLをバイト列にする
+function dataUrlToBytes(durl){
+  const b64=durl.slice(durl.indexOf(',')+1);
+  const bin=atob(b64);
+  const out=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);
+  return out;
+}
+
+// JPEG画像だけを並べたPDFを作る。pagesImgs=[{jpeg:Uint8Array,w,h}]
+function buildImagePdf(pagesImgs){
+  const MM=72/25.4;                 // 1mm = 2.8346pt
+  const MARGIN=15*MM;
+  const enc=new TextEncoder();
+  const parts=[];                   // Uint8Array の配列
+  let len=0;
+  const push=x=>{const u=(typeof x==='string')?enc.encode(x):x;parts.push(u);len+=u.length;};
+
+  const nPages=pagesImgs.length;
+  // 1:Catalog 2:Pages / 以降 ページごとに Page, Contents, Image の3つ
+  const objOffset=[];               // objNo -> byte offset
+  const setOff=n=>{objOffset[n]=len;};
+  const pageObjNo=i=>3+i*3, contObjNo=i=>4+i*3, imgObjNo=i=>5+i*3;
+
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+
+  setOff(1);
+  push('1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n');
+
+  setOff(2);
+  const kids=pagesImgs.map((_,i)=>`${pageObjNo(i)} 0 R`).join(' ');
+  push(`2 0 obj\n<</Type/Pages/Kids[${kids}]/Count ${nPages}>>\nendobj\n`);
+
+  pagesImgs.forEach((im,i)=>{
+    // 画像の向きに合わせてA4の縦横を決める
+    const land=im.w>=im.h;
+    const pw=land?841.89:595.28, pha=land?595.28:841.89;
+    const availW=pw-MARGIN*2, availH=pha-MARGIN*2;
+    const sc=Math.min(availW/im.w, availH/im.h);
+    const dw=im.w*sc, dh=im.h*sc;
+    const dx=(pw-dw)/2, dy=(pha-dh)/2;
+
+    setOff(pageObjNo(i));
+    push(`${pageObjNo(i)} 0 obj\n<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${pw.toFixed(2)} ${pha.toFixed(2)}]`
+      +`/Resources<</XObject<</Im0 ${imgObjNo(i)} 0 R>>/ProcSet[/PDF/ImageC]>>`
+      +`/Contents ${contObjNo(i)} 0 R>>\nendobj\n`);
+
+    const content=`q\n${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${dx.toFixed(2)} ${dy.toFixed(2)} cm\n/Im0 Do\nQ\n`;
+    const cBytes=enc.encode(content);
+    setOff(contObjNo(i));
+    push(`${contObjNo(i)} 0 obj\n<</Length ${cBytes.length}>>\nstream\n`);
+    push(cBytes);
+    push('\nendstream\nendobj\n');
+
+    setOff(imgObjNo(i));
+    push(`${imgObjNo(i)} 0 obj\n<</Type/XObject/Subtype/Image/Width ${im.w}/Height ${im.h}`
+      +`/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${im.jpeg.length}>>\nstream\n`);
+    push(im.jpeg);
+    push('\nendstream\nendobj\n');
+  });
+
+  const nObj=2+nPages*3;
+  const xrefPos=len;
+  let xref='xref\n0 '+(nObj+1)+'\n0000000000 65535 f \n';
+  for(let n=1;n<=nObj;n++){
+    xref+=String(objOffset[n]).padStart(10,'0')+' 00000 n \n';
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrapTables);
-  else wrapTables();
-  var vv=window.visualViewport;
-  if(!bar||!vv)return;
-  bar.style.transformOrigin='0 0';
-  // いまページが何倍で表示されているかを求める。
-  // visualViewport.scale は端末によって最初の縮小を返さないことがあるので、
-  // 「画面の幅 ÷ 見えている範囲の幅」でも測り、小さいほう（＝より縮んでいる
-  // と判断できるほう）を採る。どちらも取れなければ等倍として何もしない。
-  function pageScale(){
-    var s1=vv.scale||1;
-    var s2=(window.screen&&window.screen.width&&vv.width)?(window.screen.width/vv.width):1;
-    var s=Math.min(s1,s2);
-    if(!isFinite(s)||s<=0)return 1;
-    return Math.max(0.2,Math.min(3,s));
-  }
-  function fit(){
-    var s=pageScale();
-    if(Math.abs(s-1)<0.02){                 // ほぼ等倍のときは何もしない
-      bar.style.width=''; bar.style.transform='';
-    }else{
-      // 画面上の大きさが等倍のときと同じになるよう、逆向きに拡大する
-      bar.style.width=(vv.width*s)+'px';
-      bar.style.transform='translate('+vv.offsetLeft+'px,'+vv.offsetTop+'px) scale('+(1/s)+')';
+  push(xref);
+  push(`trailer\n<</Size ${nObj+1}/Root 1 0 R>>\nstartxref\n${xrefPos}\n%%EOF\n`);
+
+  const out=new Uint8Array(len);
+  let o=0;
+  for(const u of parts){out.set(u,o);o+=u.length;}
+  return new Blob([out],{type:'application/pdf'});
+}
+
+// スケッチの各ページを、見出し付きの1枚の画像に描く
+function sketchPageImage(p,idx,total,proj){
+  const PAD=18, HEAD=34;
+  const c=document.createElement('canvas');
+  c.width=W+PAD*2; c.height=H+PAD*2+HEAD;
+  const cx=c.getContext('2d');
+  cx.fillStyle='#fff';cx.fillRect(0,0,c.width,c.height);
+  // 見出し
+  cx.fillStyle='#1d1d1f';
+  cx.font='bold 20px "Hiragino Sans","Meiryo",sans-serif';
+  cx.textAlign='left';cx.textBaseline='middle';
+  cx.fillText('現場スケッチ — '+(proj||''),PAD,PAD+HEAD/2-6);
+  cx.fillStyle='#666';cx.font='15px "Hiragino Sans","Meiryo",sans-serif';
+  cx.textAlign='right';
+  cx.fillText((idx+1)+' / '+total,c.width-PAD,PAD+HEAD/2-6);
+  cx.strokeStyle='#185FA5';cx.lineWidth=1.5;
+  cx.beginPath();cx.moveTo(PAD,PAD+HEAD-8);cx.lineTo(c.width-PAD,PAD+HEAD-8);cx.stroke();
+  // スケッチ本体
+  cx.save();
+  cx.translate(PAD,PAD+HEAD);
+  cx.drawImage(p.bg,0,0);
+  cx.drawImage(p.dr,0,0);
+  drawSkTexts(cx,p.texts,1);
+  p.pins.forEach(pin=>{
+    cx.save();
+    cx.fillStyle='#E24B4A';cx.beginPath();cx.arc(pin.x,pin.y,11,0,Math.PI*2);cx.fill();
+    cx.fillStyle='#fff';cx.font='bold 13px sans-serif';cx.textAlign='center';cx.textBaseline='middle';
+    cx.fillText('+',pin.x,pin.y);
+    cx.font='12px sans-serif';
+    const tw=cx.measureText(pin.name).width+14;   // 実測幅。測点名が長くてもはみ出さない
+    cx.fillStyle='rgba(226,75,74,0.9)';cx.fillRect(pin.x+13,pin.y-13,tw,17);
+    cx.fillStyle='#fff';cx.textAlign='left';
+    cx.fillText(pin.name,pin.x+18,pin.y-1);
+    cx.restore();
+  });
+  cx.restore();
+  // 外枠
+  cx.strokeStyle='#d2d2d7';cx.lineWidth=1;
+  cx.strokeRect(PAD+0.5,PAD+HEAD+0.5,W-1,H-1);
+  return c;
+}
+
+function sketchPdfBlob(){
+  const proj=document.getElementById('proj').value||'スケッチ';
+  const imgs=pages.map((p,i)=>{
+    const c=sketchPageImage(p,i,pages.length,proj);
+    return {jpeg:dataUrlToBytes(c.toDataURL('image/jpeg',0.88)),w:c.width,h:c.height};
+  });
+  return buildImagePdf(imgs);
+}
+
+async function printSketch(){
+  // saveDr() は現在のページに書き込むので、ページが無いときに呼ぶと落ちる。
+  // 必ず枚数を先に確かめること。
+  if(!pages.length){alert('スケッチがありません。');return;}
+  saveDr();
+  const btn=document.getElementById('btn-sketch');
+  const org=btn?btn.textContent:'';
+  if(btn){btn.textContent='作成中…';btn.disabled=true;}
+  try{
+    const blob=sketchPdfBlob();
+    const name=outName('スケッチ','pdf');
+    const file=new File([blob],name,{type:'application/pdf'});
+    // 共有できる端末では共有シートを出す（メールに添付、ファイルに保存などが選べる）
+    if(navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){
+      try{
+        await navigator.share({title:'現場スケッチ',files:[file]});
+        return;
+      }catch(e){
+        if(e&&e.name==='AbortError')return;   // 利用者が閉じただけ
+      }
     }
-    if(sp)sp.style.height=(bar.getBoundingClientRect().height||50)+'px';
+    // 共有が使えない場合はダウンロード
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }catch(e){
+    alert('PDFを作成できませんでした。もう一度お試しください。');
+  }finally{
+    if(btn){btn.textContent=org;btn.disabled=false;}
   }
-  // 指で動かしている間は毎フレーム1回だけ置き直す（追従のカクつきを抑える）
-  var tick=false;
-  function onVV(){
-    if(tick)return; tick=true;
-    requestAnimationFrame(function(){ tick=false; fit(); });
-  }
-  vv.addEventListener('resize',onVV);
-  vv.addEventListener('scroll',onVV);
-  window.addEventListener('orientationchange',function(){setTimeout(fit,300);});
-  fit();
-})();
-<\/script>
-<h1>現場スケッチ — ${esc(proj)}</h1>${ph}</body></html>`;
-  const w=window.open('','_blank');if(!w){alert('ポップアップを許可してください');return;}
-  w.document.write(html);w.document.close();w.focus();setTimeout(()=>w.print(),900);
 }
 
 // ===== EXPORT =====

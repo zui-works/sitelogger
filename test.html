@@ -1423,12 +1423,80 @@ function defineTests(){
     });
   });
 
+  group('スケッチPDF', () => {
+    // iPhoneをホーム画面から起動すると window.print() が無視されるため、
+    // 印刷画面を使わずPDFそのものを組み立てている。中身を直接確かめる。
+    const mkPages = (n) => {
+      W.eval('pages=[];curPage=0;');
+      for (let i = 0; i < n; i++) W.eval('newSkPage();');
+    };
+    const pdfBytes = async () => {
+      return await W.eval(`(async()=>{
+        const b=sketchPdfBlob();
+        const u=new Uint8Array(await b.arrayBuffer());
+        return {n:u.length,head:String.fromCharCode.apply(null,u.slice(0,8)),
+                tail:String.fromCharCode.apply(null,u.slice(-20)),type:b.type};
+      })()`);
+    };
+
+    check('PDFとして正しい形で始まり終わる', async () => {
+      mkPages(1);
+      const r = await pdfBytes();
+      eq(r.type, 'application/pdf', 'MIMEタイプ');
+      ok(r.head.indexOf('%PDF-1.4') === 0, '先頭が %PDF-1.4：実際 ' + JSON.stringify(r.head));
+      ok(r.tail.indexOf('%%EOF') >= 0, '末尾に %%EOF：実際 ' + JSON.stringify(r.tail));
+      ok(r.n > 1000, '中身がある：' + r.n + 'バイト');
+    });
+
+    check('ページ数がスケッチの枚数と一致する', async () => {
+      for (const n of [1, 3]) {
+        mkPages(n);
+        const cnt = await W.eval(`(async()=>{
+          const u=new Uint8Array(await sketchPdfBlob().arrayBuffer());
+          let s='';for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);
+          return (s.match(/\\/Type\\/Page[^s]/g)||[]).length;
+        })()`);
+        eq(cnt, n, 'スケッチ' + n + '枚のとき');
+      }
+    });
+
+    check('用紙がA4で、相互参照表の位置が合っている', async () => {
+      mkPages(2);
+      const r = await W.eval(`(async()=>{
+        const u=new Uint8Array(await sketchPdfBlob().arrayBuffer());
+        let s='';for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);
+        const m=s.match(/startxref\\s+(\\d+)/);
+        const pos=m?parseInt(m[1],10):-1;
+        return {a4:(s.match(/MediaBox\\[0 0 841\\.89 595\\.28\\]/g)||[]).length,
+                pos:pos, atXref:s.substr(pos,4)};
+      })()`);
+      eq(r.a4, 2, 'A4横のページ数');
+      eq(r.atXref, 'xref', 'startxrefの位置が相互参照表を指している');
+    });
+
+    check('印刷画面を開かずにPDFを作る', async () => {
+      const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
+      const body = src.slice(src.indexOf('async function printSketch'));
+      const fn = body.slice(0, body.indexOf('\n}') + 2);
+      ok(fn.indexOf('window.print') < 0, 'printSketchがwindow.printを呼ばない');
+      ok(fn.indexOf('window.open') < 0, 'printSketchがwindow.openを呼ばない');
+      ok(fn.indexOf('navigator.share') >= 0, '共有できる端末では共有シートを使う');
+    });
+
+    check('スケッチが無いときは作らない', async () => {
+      W.eval('pages=[];curPage=0;');
+      const r = await W.eval(`(()=>{let msg='';const o=window.alert;window.alert=t=>{msg=t;};
+        try{printSketch();}catch(e){}finally{window.alert=o;}return msg;})()`);
+      ok(String(r).indexOf('スケッチ') >= 0, '注意書きが出る：実際 ' + JSON.stringify(r));
+    });
+  });
+
   group('PDF画面の操作ボタン', () => {
     check('戻る・印刷のボタンの大きさが指定されている', async () => {
       // 成果表PDF・スケッチPDFは別ウィンドウに書き出すため、生成元のCSSを確かめる
       const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
       const hits = src.match(/\.sl-toolbar button\{[^}]*\}/g) || [];
-      eq(hits.length, 2, '成果表PDFとスケッチPDFの2か所');
+      eq(hits.length, 1, '成果表PDFの1か所（スケッチはPDFを直接作るため操作欄なし）');
       // 画面が縮小表示されても、この高さが画面上の実寸として保たれる
       hits.forEach((css, i) => {
         const m = css.match(/min-height:(\d+)px/);
@@ -1442,7 +1510,7 @@ function defineTests(){
       // 「見えている範囲」を基準に逆向きへ拡大して、押せる大きさを保っている。
       const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
       const hits = src.match(/function pageScale\(\)/g) || [];
-      eq(hits.length, 2, '成果表PDFとスケッチPDFの2か所');
+      eq(hits.length, 1, '成果表PDFの1か所（スケッチはPDFを直接作るため操作欄なし）');
       ok(src.indexOf('window.screen.width/vv.width') >= 0,
          'visualViewport.scale を返さない端末でも縮小を測れる');
       ok(src.indexOf("scale('+(1/s)+')") >= 0, '逆向きの拡大を当てている');
