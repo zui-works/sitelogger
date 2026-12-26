@@ -1423,6 +1423,109 @@ function defineTests(){
     });
   });
 
+  group('おためし期間', () => {
+    // 無料プランは「買う前に試してもらう入口」。最初に使い始めた日から14日間。
+    // 一番大事なのは、期間が終わってもデータに手を触れないこと。
+    const setTrial = (daysAgo) => W.eval(
+      `localStorage.setItem('suijun_trial',JSON.stringify({startedAt:new Date(Date.now()-${daysAgo}*864e5).toISOString()}))`);
+    const clearTrial = () => W.eval("localStorage.removeItem('suijun_trial');localStorage.removeItem('suijun_pro_cache');");
+
+    check('残り日数が正しく減り、14日で切れる', async () => {
+      clearTrial();
+      eq(await W.eval('trialStartedAt()'), null, 'まだ始まっていない');
+      eq(await W.eval('inTrial()'), false, '始まっていなければ期間中ではない');
+      eq(await W.eval('canUsePro()'), false, '始まっていなければ機能は開かない');
+      for (const [d, left] of [[0, 14], [7, 7], [13.9, 1]]) {
+        setTrial(d);
+        eq(await W.eval('trialDaysLeft()'), left, d + '日経過');
+        eq(await W.eval('canUsePro()'), true, d + '日経過：機能が開いている');
+      }
+      for (const d of [14.1, 100]) {
+        setTrial(d);
+        eq(await W.eval('trialDaysLeft()'), 0, d + '日経過');
+        eq(await W.eval('inTrial()'), false, d + '日経過：期間外');
+        eq(await W.eval('canUsePro()'), false, d + '日経過：機能が閉じている');
+      }
+      clearTrial();
+    });
+
+    check('記録を壊しても14日が増えない', async () => {
+      W.eval("localStorage.setItem('suijun_trial','{壊れた');localStorage.removeItem('suijun_pro_cache');");
+      eq(await W.eval('trialDaysLeft()'), 0, '読めない記録は終了扱い');
+      eq(await W.eval('canUsePro()'), false, '機能は開かない');
+      // 壊した状態で呼んでも始め直されない
+      await W.eval('startTrialIfNeeded()');
+      eq(await W.eval('canUsePro()'), false, '呼び直しても開かない');
+      clearTrial();
+    });
+
+    check('期間は一度だけ。呼び直しても延びない', async () => {
+      setTrial(10);
+      const before = await W.eval("localStorage.getItem('suijun_trial')");
+      await W.eval('startTrialIfNeeded();startTrialIfNeeded();');
+      eq(await W.eval("localStorage.getItem('suijun_trial')"), before, '記録が書き換わらない');
+      clearTrial();
+    });
+
+    check('期間が終わっても観測データに手を触れない', async () => {
+      setTrial(30);
+      const r = await W.eval(`(()=>{
+        const snap=JSON.parse(JSON.stringify(routes));
+        const before=routes.length;
+        const op=window.prompt; window.prompt=()=>'増やす';
+        try{ createRoute(); }catch(e){} finally{ window.prompt=op; }
+        return {増えていない:routes.length===before,
+                中身が同じ:JSON.stringify(routes)===JSON.stringify(snap)};
+      })()`);
+      ok(r.増えていない, '新しい路線は作れない');
+      ok(r.中身が同じ, '既存の路線が1件も変わっていない');
+      clearTrial();
+    });
+
+    check('期間が終わっても既存の路線は開けて直せる', async () => {
+      setTrial(30);
+      const r = await W.eval(`(()=>{
+        if(!routes.length)return {開けた:false,直せた:false};
+        const id=routes[0].id;
+        openRoute(id);
+        const n=rows.length;
+        if(n===0)return {開けた:true,直せた:true};
+        const keep=rows[0].bs;
+        rows[0].bs='9.999'; saveCurrentState(); saveToStorage();
+        const d=JSON.parse(localStorage.getItem('suijun_v06'));
+        const got=d.routes.find(x=>x.id===id).rows[0].bs;
+        rows[0].bs=keep; saveCurrentState(); saveToStorage();
+        goHome();
+        return {開けた:true,直せた:got==='9.999'};
+      })()`);
+      ok(r.開けた, '期間後でも路線を開ける');
+      ok(r.直せた, '期間後でも入力して保存できる');
+      clearTrial();
+    });
+
+    check('バックアップは期間に関係なく使える', async () => {
+      const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
+      const bk = src.slice(src.indexOf('async function backupStart'));
+      const fn = bk.slice(0, bk.indexOf('\n}') + 2);
+      ok(fn.indexOf('canUsePro') < 0 && fn.indexOf('isPro') < 0, 'バックアップに権利の判定を入れない');
+      ok(src.indexOf("id=\"btn-bk\"") < 0 || src.indexOf('proAction(backupStart)') < 0,
+         'バックアップボタンをproActionで包まない');
+    });
+
+    check('ライセンスをお持ちの方の時計は動かさない', async () => {
+      clearTrial();
+      const r = await W.eval(`(()=>{
+        localStorage.setItem('suijun_pro_cache',JSON.stringify({valid:true,expires:Date.now()+864e5}));
+        startTrialIfNeeded();
+        const none=localStorage.getItem('suijun_trial')===null;
+        localStorage.removeItem('suijun_pro_cache');
+        return none;
+      })()`);
+      ok(r, 'Proのときは記録を作らない');
+      clearTrial();
+    });
+  });
+
   group('レポートに載せるスケッチ', () => {
     check('スケッチの枚数ぶんJPEGを作る', async () => {
       W.eval('pages=[];curPage=0;');

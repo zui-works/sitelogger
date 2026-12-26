@@ -588,7 +588,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
     </div>
     <button class="upgrade-btn-primary" onclick="shareAppLink()">🔗 リンクを送る</button>
     <button class="upgrade-btn-primary" id="shareapp-copy" style="background:var(--color-background-secondary);color:var(--color-text-primary);border:1px solid var(--color-border-secondary);margin-top:0;" onclick="copyAppLink()">📋 リンクをコピー</button>
-    <div style="font-size:11px;color:var(--color-text-secondary);text-align:center;margin:8px 20px 0;line-height:1.6;">紹介ページが開きます。そこからアプリを使い始められます。無料で1路線まで使えます。</div>
+    <div style="font-size:11px;color:var(--color-text-secondary);text-align:center;margin:8px 20px 0;line-height:1.6;">紹介ページが開きます。そこからアプリを使い始められます。最初の路線を作った日から14日間、すべての機能を無料でお試しいただけます。</div>
     <button class="upgrade-btn-primary" style="background:none;color:var(--color-text-secondary);border:none;font-size:13px;margin-top:4px;" onclick="closeShareApp()">閉じる</button>
   </div>
 </div>
@@ -602,6 +602,7 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
       <div class="upgrade-modal-title">📐 SiteLogger Pro</div>
       <div class="upgrade-modal-sub">すべての機能をアンロックして、測量業務をもっと快適に。</div>
     </div>
+    <div id="trial-note" style="display:none;margin:0 20px 14px;padding:11px 13px;border-radius:10px;font-size:12.5px;line-height:1.65;"></div>
     <div class="upgrade-plan">
       <div class="upgrade-plan-name">Proプラン</div>
       <div class="upgrade-plan-price">¥980<span> / 月（税込）</span></div>
@@ -1220,6 +1221,60 @@ function getDeviceId(){
   }
   return id;
 }
+// ===== おためし期間 =====
+// 「買う前に試してもらう入口」としての無料プラン。最初の路線を作ったときから
+// 14日間、Proと同じ機能を開ける。アプリを入れただけでは始まらない
+// （仕事の前に入れておいて、使う前に切れていた、では意味がないため）。
+//
+// 期限は端末の中にしか記録していないので、入れ直せばリセットできる。これは承知のうえ。
+// サーバーで管理するとオフラインで判定できなくなり、電波の無い現場で
+// 路線すら作れなくなる。現場アプリとしてそれは成立しない。
+//
+// 期間が終わっても観測データには一切手を触れないこと。路線も写真もスケッチも
+// そのまま残り、見ることも直すことも続けることもできる。できなくなるのは
+// 新しい路線を作ることと、CSV・写真レポート・共有・スケッチPDFだけ。
+// バックアップ・復元は期間に関係なく、ずっと無料。
+const TRIAL_DAYS = 14;
+const TRIAL_KEY = 'suijun_trial';
+
+// 返り値：null＝まだ始まっていない／数値＝開始時刻(ms)。
+// 記録はあるが読めない場合は「終了済み」(0) として扱う。null を返すと
+// 「まだ始まっていない」扱いになり、記録を壊すだけで何度でも14日が
+// 手に入ってしまうため。
+function trialStartedAt(){
+  let raw=null;
+  try{ raw = localStorage.getItem(TRIAL_KEY); }catch(e){ return 0; }
+  if(!raw) return null;
+  try{
+    const t = Date.parse(JSON.parse(raw).startedAt);
+    return isFinite(t) ? t : 0;
+  }catch(e){ return 0; }
+}
+// 最初の路線を作るときに呼ぶ。2回目以降は何もしない（期間が延びない）。
+function startTrialIfNeeded(){
+  if(isPro()) return;              // ライセンスをお持ちの方の時計は動かさない
+  if(trialStartedAt()!==null) return;
+  try{
+    localStorage.setItem(TRIAL_KEY, JSON.stringify({startedAt:new Date().toISOString()}));
+  }catch(e){}
+}
+// 残り日数。まだ始まっていなければ TRIAL_DAYS、切れていれば 0。
+function trialDaysLeft(){
+  const st = trialStartedAt();
+  if(st===null) return TRIAL_DAYS;
+  const end = st + TRIAL_DAYS*24*60*60*1000;
+  const left = Math.ceil((end - Date.now())/(24*60*60*1000));
+  return left > 0 ? left : 0;
+}
+function inTrial(){
+  return trialStartedAt()!==null && trialDaysLeft() > 0;
+}
+// 機能を開けてよいか。ライセンスの有無そのものは isPro() で見ること
+// （画面に「Proご利用中」と出すかどうかは別の話なので混ぜない）。
+function canUsePro(){
+  return isPro() || inTrial();
+}
+
 function isPro(){
   // ローカルキャッシュで即時判定（オフライン対応）
   // キャッシュが壊れていても例外を投げないこと。ここで投げると起動処理ごと止まり、
@@ -1352,8 +1407,34 @@ async function resendLicenseKey(){
     msg.style.color='#E24B4A';
   }
 }
+// アップグレード画面に、いまのおためし状態を出す。
+// 終了後に来た人には「データは残っている」ことを必ず書く。ここを読まずに
+// 「消されるのか」と思わせないため。
+function renderTrialNote(){
+  const el=document.getElementById('trial-note');
+  if(!el)return;
+  if(isPro()){ el.style.display='none'; return; }
+  el.style.display='block';
+  if(inTrial()){
+    const left=trialDaysLeft();
+    el.style.background='#EEF4FB';el.style.color='#185FA5';
+    el.innerHTML='🎁 <b>おためし期間中です（残り'+left+'日）</b><br>'
+      +'いまはすべての機能が使えます。期間が終わると、新しい路線の作成とCSV・写真レポート・共有・スケッチPDFが止まります。';
+  }else if(trialStartedAt()!==null){
+    el.style.background='#FDF2F2';el.style.color='#9B2C2C';
+    el.innerHTML='⏳ <b>おためし期間は終了しました</b><br>'
+      +'観測データ・写真・スケッチはすべて残っています。見ることも直すことも続けることもできます。'
+      +'成果表PDFとバックアップ・復元は、これまでどおり無料でお使いいただけます。';
+  }else{
+    el.style.background='#EEF4FB';el.style.color='#185FA5';
+    el.innerHTML='🎁 <b>14日間のおためしができます</b><br>'
+      +'最初の路線を作った日から14日間、下のすべての機能が無料で使えます。';
+  }
+}
+
 function showUpgrade(){
   document.getElementById('upgrade-modal').style.display='flex';
+  renderTrialNote();
   document.getElementById('license-key-msg').textContent='';
   document.getElementById('license-key-input').value='';
   // キーが入っているときだけ「解除」を出す
@@ -1488,7 +1569,7 @@ async function openBillingPortal(){
   }
 }
 function proAction(fn){
-  if(isPro()){fn();return;}
+  if(canUsePro()){fn();return;}
   showUpgrade();
 }
 function updateLicenseUI(){
@@ -1510,19 +1591,36 @@ function updateLicenseUI(){
       // キーの入れ替え・解除のためにアップグレード画面へ入れる導線を残す
       // 小さな枠つきのラベルにする。ただの文字色違いだと、押せることに気づけない。
       sub.innerHTML='すべての機能が使えます<br><a href="#" onclick="showUpgrade();return false;" style="display:inline-block;margin-top:4px;padding:2px 9px;border:0.5px solid currentColor;border-radius:999px;font-size:10.5px;text-decoration:none;color:inherit;opacity:.85;">ライセンスキーの変更</a>';
-    } else {
+    } else if(inTrial()){
+      // おためし期間中。残り日数をはっきり出す。終盤は色を変えて気づかせる。
+      const left=trialDaysLeft();
+      icon.textContent = left<=3 ? '⏳' : '🎁';
+      title.textContent = 'おためし期間中（残り'+left+'日）';
+      sub.textContent = left<=3
+        ? 'あと'+left+'日ですべての機能が使えなくなります'
+        : 'この間はすべての機能が使えます';
+      btn.textContent='アップグレード';
+      btn.onclick=showUpgrade;
+    } else if(trialStartedAt()!==null){
       icon.textContent='🔓';
-      title.textContent='無料プランをご利用中';
-      sub.textContent='路線1件／成果表PDFは無料（フッター付き）';
+      title.textContent='おためし期間は終了しました';
+      sub.textContent='観測データはすべて残っています／成果表PDF・バックアップは無料のまま';
+      btn.textContent='アップグレード';
+      btn.onclick=showUpgrade;
+    } else {
+      icon.textContent='🎁';
+      title.textContent='14日間のおためしができます';
+      sub.textContent='最初の路線を作った日から14日間、すべての機能が使えます';
       btn.textContent='アップグレード';
       btn.onclick=showUpgrade;
     }
   }
-  // 出力ボタンのロック表示
+  // 出力ボタンのロック表示（おためし期間中は開いている）
+  const usable=canUsePro();
   ['btn-sketch','btn-csv','btn-photo','btn-share'].forEach(id=>{
     const el=document.getElementById(id);
     if(!el)return;
-    if(pro){el.classList.remove('xb-locked');}
+    if(usable){el.classList.remove('xb-locked');}
     else{el.classList.add('xb-locked');}
   });
 }
@@ -1568,6 +1666,8 @@ function goHome(){
   document.getElementById('home-screen').style.display='';
   document.getElementById('obs-screen').style.display='none';
   renderRouteList();
+  // 残り日数は日をまたぐと変わるので、ホームに戻るたびに書き直す。
+  try{ updateLicenseUI(); }catch(e){}
 }
 
 function renderRouteList(){
@@ -1662,6 +1762,9 @@ function openRoute(id){
   loadCurrentState();
   skLoadedRoute=null;   // 読み込みが終わるまでは保存させない
   loadSketchForRoute(id);
+  // 路線を開いた＝使い始めた、とみなしておためしを始める。
+  // 起動しただけ・アプリを入れただけでは始まらない。
+  startTrialIfNeeded();
   renderTbl();
   document.getElementById('obs-title').textContent=routes.find(r=>r.id===id)?.name||'';
   document.getElementById('home-screen').style.display='none';
@@ -1671,7 +1774,9 @@ function openRoute(id){
 }
 
 function createRoute(){
-  if(!isPro() && routes.length >= FREE_ROUTE_LIMIT){
+  // おためしがまだ始まっていない人は、ここで始まる（1件目を作る瞬間）。
+  startTrialIfNeeded();
+  if(!canUsePro() && routes.length >= FREE_ROUTE_LIMIT){
     showUpgrade();return;
   }
   const name=prompt('路線名を入力してください','路線 '+(routes.length+1));
@@ -3121,7 +3226,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-26b';
+const APP_BUILD='2026-12-26c';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -5745,7 +5850,7 @@ function buildObsTblHTML(arr,startGH,kM,color){
 function printReport(){
   // 成果表PDFは無料プランでも出力できる（一連の流れを最後まで体験してもらうため）。
   // 無料の場合のみ、末尾に控えめな作成元の表示を入れる。Proでは入らない。
-  const _pro=isPro();
+  const _pro=canUsePro();
   const distTh=hasDistData()?'<th>距離 後/前(m)</th>':'';
   const freeFooter=_pro?'':`
 <div class="sl-freenote">無料プランのため、下の1行が印刷されます。Proプランにすると表示されません。</div>
@@ -6145,6 +6250,17 @@ if(!loaded||routes.length===0){
     rows:mk(['BM.1','No.1','BM.2']),rowsReturn:mk(['BM.2','No.1','BM.1'])}];
   currentRouteId=id;
 }
+// この更新より前から使っている人は、保存データはあるのにおためしの記録が無い。
+// その場合はここで14日を渡す（まだ一度も受け取っていないため）。
+// ただし「保存データがある」だけでは足りない。アプリは初回起動時に空の
+// 「路線 1」を自動で作って保存するので、何もしていない人でも2回目の起動で
+// loaded が true になってしまう。入れただけで時計が動き出さないよう、
+// 観測値が1つでも入っているか、路線を自分で増やしている場合だけ始める。
+if(loaded && routes.some(r=>
+     routes.length>1 ||
+     (r.rows||[]).some(x=>x.bs!==''||x.fs!==''||x.is_!=='') ||
+     (r.rowsReturn||[]).some(x=>x.bs!==''||x.fs!==''||x.is_!=='')
+   )) startTrialIfNeeded();
 // ホーム画面を表示
 renderRouteList();
 // ライセンスUI更新・オンライン検証
