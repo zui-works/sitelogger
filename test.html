@@ -1423,6 +1423,25 @@ function defineTests(){
     });
   });
 
+  group('レポートに載せるスケッチ', () => {
+    check('スケッチの枚数ぶんJPEGを作る', async () => {
+      W.eval('pages=[];curPage=0;');
+      eq(await W.eval('sketchesForReport().length'), 0, 'スケッチが無いとき');
+      W.eval('pages=[];curPage=0;newSkPage();newSkPage();');
+      const r = await W.eval(`(()=>{const a=sketchesForReport();
+        return {n:a.length, jpeg:a.every(s=>/^data:image\\/jpeg;base64,/.test(s))};})()`);
+      eq(r.n, 2, 'スケッチ2枚のとき');
+      ok(r.jpeg, 'すべてJPEGのdata URL');
+    });
+
+    check('レポートの送信内容にスケッチが入っている', async () => {
+      const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
+      const hits = src.match(/sketches:repSk/g) || [];
+      eq(hits.length, 2, '写真レポートと「メール・アプリで共有」の2か所');
+      ok(src.indexOf('const repSk=sketchesForReport();') > 0, '送る前にスケッチを作っている');
+    });
+  });
+
   group('スケッチPDF', () => {
     // iPhoneをホーム画面から起動すると window.print() が無視されるため、
     // 印刷画面を使わずPDFそのものを組み立てている。中身を直接確かめる。

@@ -3121,7 +3121,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-26a';
+const APP_BUILD='2026-12-26b';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -3764,11 +3764,13 @@ async function expPhotoReport(){
   const original=btn?btn.textContent:'';
   if(btn){btn.textContent='生成中…';btn.disabled=true;}
   try{
+    saveDr();
     const repRows=await rowsForReport(rows,'out');
     const repRet=await rowsForReport(rowsReturn,'ret');
+    const repSk=sketchesForReport();
     const res=await fetch(LICENSE_WORKER_BASE+'/export/photo-report',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,routeName,K,sb,eb:parseFloat(document.getElementById('bm-e').value)||0,retDir:getRetDir(),rows:repRows,rowsReturn:repRet}})
+      body:JSON.stringify({key:getLicense(),deviceId:getDeviceId(),data:{proj,date,worker,routeName,K,sb,eb:parseFloat(document.getElementById('bm-e').value)||0,retDir:getRetDir(),rows:repRows,rowsReturn:repRet,sketches:repSk}})
     });
     const result=await res.json();
     if(result.ok){
@@ -3802,8 +3804,10 @@ async function shareData(){
   let csv, htmlContent;
   try{
     const key=getLicense(), deviceId=getDeviceId();
+    saveDr();
     const repRows=await rowsForReport(rows,'out');
     const repRet=await rowsForReport(rowsReturn,'ret');
+    const repSk=sketchesForReport();
     const [csvRes, photoRes] = await Promise.all([
       fetch(LICENSE_WORKER_BASE+'/export/csv',{
         method:'POST',headers:{'Content-Type':'application/json'},
@@ -3811,7 +3815,7 @@ async function shareData(){
       }).then(r=>r.json()),
       fetch(LICENSE_WORKER_BASE+'/export/photo-report',{
         method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({key,deviceId,data:{proj,date,worker,routeName,K,sb,eb,retDir:getRetDir(),rows:repRows,rowsReturn:repRet}})
+        body:JSON.stringify({key,deviceId,data:{proj,date,worker,routeName,K,sb,eb,retDir:getRetDir(),rows:repRows,rowsReturn:repRet,sketches:repSk}})
       }).then(r=>r.json())
     ]);
     if(!csvRes.ok){alert(exportErrorMessage(csvRes.error));return;}
@@ -5981,6 +5985,16 @@ function sketchPageImage(p,idx,total,proj){
   cx.strokeStyle='#d2d2d7';cx.lineWidth=1;
   cx.strokeRect(PAD+0.5,PAD+HEAD+0.5,W-1,H-1);
   return c;
+}
+
+// 写真レポートに載せるスケッチ画像。PDFと同じ見出し付きの絵を、
+// レポート用に少し小さめのJPEGにする。スケッチが無ければ空の配列。
+function sketchesForReport(){
+  if(!Array.isArray(pages)||!pages.length)return [];
+  const proj=document.getElementById('proj').value||'スケッチ';
+  try{
+    return pages.map((p,i)=>sketchPageImage(p,i,pages.length,proj).toDataURL('image/jpeg',0.8));
+  }catch(e){ return []; }
 }
 
 function sketchPdfBlob(){
