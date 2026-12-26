@@ -1423,6 +1423,36 @@ function defineTests(){
     });
   });
 
+  group('出力の取りこぼし', () => {
+    check('読み込み前の路線では他の路線のスケッチを送らない', async () => {
+      const r = await W.eval(`(()=>{
+        const keep=skLoadedRoute, keepId=currentRouteId;
+        pages=[];curPage=0;newSkPage();
+        skLoadedRoute='別の路線';currentRouteId='いまの路線';
+        const mismatch=sketchesForReport().length;
+        skLoadedRoute='いまの路線';
+        const match=sketchesForReport().length;
+        skLoadedRoute=keep;currentRouteId=keepId;
+        return {mismatch,match};
+      })()`);
+      eq(r.mismatch, 0, '読み込み中（別路線のまま）は1枚も送らない');
+      ok(r.match > 0, '読み込み済みなら送る');
+    });
+
+    check('大きすぎるデータは送る前に止める', async () => {
+      const r = await W.eval(`(()=>{
+        const small=exportBodyTooBig('x'.repeat(1000));
+        const big=exportBodyTooBig('x'.repeat(25*1024*1024));
+        return {small,big};
+      })()`);
+      eq(r.small, 0, '小さいものは通す');
+      ok(r.big > 24*1024*1024, '上限を超えたら大きさを返す');
+      const msg = await W.eval('tooBigMessage(26214400)');
+      ok(String(msg).indexOf('写真') >= 0, '原因と対処が書いてある');
+      ok(String(msg).indexOf('CSV') >= 0, '代わりの手段が書いてある');
+    });
+  });
+
   group('おためし期間', () => {
     // 無料プランは「買う前に試してもらう入口」。最初に使い始めた日から14日間。
     // 一番大事なのは、期間が終わってもデータに手を触れないこと。
