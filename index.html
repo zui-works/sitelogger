@@ -1069,9 +1069,9 @@ body{background:var(--color-background-secondary);color:var(--color-text-primary
   <div id="tab-exp" style="display:none;">
     <div class="card">
       <span class="slabel" style="margin-bottom:10px;">PDF 印刷・保存</span>
-      <button class="xb p" id="btn-pdf" onclick="printReport()">📄 成果表 PDF（A4）</button>
+      <button class="xb p" id="btn-pdf" onclick="printReport()">📄 成果表をPDFにする（A4）</button>
       <button class="xb" id="btn-sketch" onclick="proAction(printSketch)">🗺 スケッチをPDFにする</button>
-      <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:14px;">新しいタブで開きます。印刷ダイアログで「PDFに保存」を選択。</div>
+      <div style="font-size:11px;color:var(--color-text-secondary);margin-bottom:14px;">PDFファイルを作ります。そのままメールに添付したり、「ファイル」に保存できます。</div>
       <span class="slabel" style="margin-bottom:10px;">データエクスポート・共有</span>
       <button class="xb" id="btn-csv" onclick="proAction(expCSV)">📊 CSV（GPS座標含む）をダウンロード</button>
       <button class="xb" id="btn-photo" onclick="proAction(expPhotoReport)">🖼 写真付き観測記録（HTML）</button>
@@ -3226,7 +3226,7 @@ function captureForCell(rid,field){
 // 端末によってはstop()が例外を投げることがあるため、そのときはabort()で強制終了する。
 // アプリの版。診断に出すので、入れ替えたつもりが古いままだった、を区別できる。
 // 中身を変えて渡すたびに、この日付＋枝番を上げること。
-const APP_BUILD='2026-12-26d';
+const APP_BUILD='2026-12-26e';
 // 数値セルの入力欄の種類。
 // iPhoneのキーボードは、指定の仕方で出方が変わる。
 //   inputmode を付ける … 数字と「.」だけの10キー。🎤も「−」も無い（＝使わない）
@@ -5844,135 +5844,363 @@ function setBdg(id,txt,type){const el=document.getElementById(id);el.textContent
 function hasDistData(){
   return [...rows,...rowsReturn].some(r=>(r.distBs!==''&&r.distBs!=null)||(r.distFs!==''&&r.distFs!=null));
 }
-function buildObsTblHTML(arr,startGH,kM,color){
-  const ghData=calcGH(arr,startGH,kM);
-  const wd=hasDistData();
-  return arr.map((r,i)=>{
-    const{ihD,ghV,isFS}=ghData[i];const gps=r.lat!=null?`${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`:'';
-    const dcell=wd?`<td style="font-size:8.5pt;color:#555;">${r.distBs?parseFloat(r.distBs).toFixed(1):''}${(r.distBs&&r.distFs)?' / ':''}${r.distFs?parseFloat(r.distFs).toFixed(1):''}</td>`:'';
-    return `<tr style="${isFS?`color:${color};`:''}"><td>${esc(r.point||'')}</td><td>${r.bs!==''?parseFloat(r.bs).toFixed(3):''}</td><td>${r.fs!==''?parseFloat(r.fs).toFixed(3):''}</td><td>${r.is_!==''?parseFloat(r.is_).toFixed(3):''}</td><td>${ihD}</td><td>${ghV!==''?parseFloat(ghV).toFixed(3):''}</td>${dcell}<td style="font-size:8.5pt;color:#555;">${gps}</td></tr>`;
-  }).join('');
+// ===== 成果表PDF =====
+// スケッチPDFと同じ理由で、印刷画面に頼らずPDFそのものを組み立てる。
+// iPhoneをホーム画面から起動すると window.print() が無視されるため。
+// 表の文字はキャンバスに描いて画像として載せる（PDFに日本語を直接書くには
+// 重いフォントの埋め込みが必要で、アプリの大きさが数MB増えてしまう）。
+// そのぶんPDF上で文字のコピーや検索はできない。数値が要るときはCSVを使う。
+
+const RP_DPI = 200;                                  // A4 200dpi
+const RP_PX  = mm => Math.round(mm*RP_DPI/25.4);     // mm → px
+const RP_PT  = pt => pt*RP_DPI/72;                   // pt → px
+const RP_W   = RP_PX(210), RP_H = RP_PX(297);
+const RP_ML  = RP_PX(18),  RP_MR = RP_PX(18);
+const RP_MT  = RP_PX(15),  RP_MB = RP_PX(20);
+const RP_CW  = RP_W - RP_ML - RP_MR;                 // 本文の幅
+
+// -0.0 のような表示を避ける。四捨五入して0になるならマイナスを付けない。
+function rpMM(v,digits){
+  const d=(digits==null)?1:digits;
+  const t=v.toFixed(d);
+  return parseFloat(t)===0 ? (0).toFixed(d) : t;
 }
-function printReport(){
-  // 成果表PDFは無料プランでも出力できる（一連の流れを最後まで体験してもらうため）。
-  // 無料の場合のみ、末尾に控えめな作成元の表示を入れる。Proでは入らない。
+
+function rpFont(pt,bold){ return (bold?'bold ':'')+Math.round(RP_PT(pt))+'px "Hiragino Sans","Meiryo",sans-serif'; }
+
+// 1ページぶんのキャンバスを作る。書き進める位置(y)は呼び出し側が持つ。
+function rpNewPage(){
+  const c=document.createElement('canvas');
+  c.width=RP_W; c.height=RP_H;
+  const x=c.getContext('2d');
+  x.fillStyle='#fff'; x.fillRect(0,0,RP_W,RP_H);
+  x.textBaseline='alphabetic';
+  return {c,x,y:RP_MT};
+}
+
+// 文字を折り返して描く。描いた高さを返す。
+function rpWrap(x,text,left,top,width,lineH,font,color){
+  x.font=font; x.fillStyle=color||'#111'; x.textAlign='left';
+  const lines=[];
+  String(text==null?'':text).split('\n').forEach(para=>{
+    let cur='';
+    for(const ch of para){
+      if(x.measureText(cur+ch).width>width&&cur){ lines.push(cur); cur=ch; }
+      else cur+=ch;
+    }
+    lines.push(cur);
+  });
+  lines.forEach((ln,i)=>x.fillText(ln,left,top+lineH*(i+1)-lineH*0.25));
+  return lineH*lines.length;
+}
+
+function rpFits(pg,need){ return pg.y+need <= RP_H-RP_MB; }
+
+// need には「見出し＋この下に最低限入れたい高さ」を渡す。
+// 見出しだけが前のページの最後に取り残されるのを防ぐため。
+function rpHeading(pages,pg,text,need){
+  const h=Math.round(RP_PT(13));
+  const want=h+Math.round(RP_PT(10))+(need||0);
+  if(!rpFits(pg,want)){ pg=rpNewPage(); pages.push(pg); }
+  pg.y+=Math.round(RP_PT(8));
+  pg.x.fillStyle='#185FA5';
+  pg.x.fillRect(RP_ML,pg.y,Math.round(RP_PT(2.5)),h);
+  pg.x.font=rpFont(11,true); pg.x.fillStyle='#111'; pg.x.textAlign='left';
+  pg.x.fillText(text,RP_ML+Math.round(RP_PT(7)),pg.y+h*0.78);
+  pg.y+=h+Math.round(RP_PT(5));
+  return pg;
+}
+
+// 見出し＋値の格子（路線名・作業名…）。1行3項目。
+function rpMetaGrid(pages,pg,items){
+  const cols=3, cw=RP_CW/cols;
+  const lh=Math.round(RP_PT(9)), vh=Math.round(RP_PT(12)), rowH=lh+vh+Math.round(RP_PT(4));
+  for(let i=0;i<items.length;i+=cols){
+    if(!rpFits(pg,rowH)){ pg=rpNewPage(); pages.push(pg); }
+    items.slice(i,i+cols).forEach((it,j)=>{
+      const left=RP_ML+cw*j;
+      pg.x.font=rpFont(7.5); pg.x.fillStyle='#666'; pg.x.textAlign='left';
+      pg.x.fillText(it[0],left,pg.y+lh*0.8);
+      pg.x.font=rpFont(10,true); pg.x.fillStyle='#111';
+      pg.x.fillText(it[1],left,pg.y+lh+vh*0.8);
+    });
+    pg.y+=rowH;
+  }
+  pg.y+=Math.round(RP_PT(4));
+  return pg;
+}
+
+// 表。ページをまたぐときは見出し行を繰り返す。
+// cols=[{t:見出し, w:幅, a:'left'|'right'|'center'}]
+function rpTable(pages,pg,cols,body){
+  const hH=Math.round(RP_PT(13)), rH=Math.round(RP_PT(12));
+  const drawHead=()=>{
+    let cx=RP_ML;
+    pg.x.fillStyle='#F0F4FA'; pg.x.fillRect(RP_ML,pg.y,RP_CW,hH);
+    pg.x.strokeStyle='#C7C7CC'; pg.x.lineWidth=1;
+    cols.forEach(c=>{
+      pg.x.strokeRect(cx+0.5,pg.y+0.5,c.w,hH);
+      pg.x.font=rpFont(8,true); pg.x.fillStyle='#111';
+      const a=c.a||'right';
+      pg.x.textAlign=a;
+      const tx = a==='left'?cx+Math.round(RP_PT(3)) : a==='center'?cx+c.w/2 : cx+c.w-Math.round(RP_PT(3));
+      pg.x.fillText(c.t,tx,pg.y+hH*0.72);
+      cx+=c.w;
+    });
+    pg.y+=hH;
+  };
+  if(!rpFits(pg,hH+rH*2)){ pg=rpNewPage(); pages.push(pg); }
+  drawHead();
+  for(const row of body){
+    if(!rpFits(pg,rH)){ pg=rpNewPage(); pages.push(pg); drawHead(); }
+    let cx=RP_ML;
+    pg.x.strokeStyle='#D2D2D7'; pg.x.lineWidth=1;
+    cols.forEach((c,i)=>{
+      pg.x.strokeRect(cx+0.5,pg.y+0.5,c.w,rH);
+      const cell=row.cells[i]||{};
+      const txt=cell.t==null?'':String(cell.t);
+      if(txt!==''){
+        pg.x.font=rpFont(cell.sm?7.5:8.5,!!cell.b);
+        pg.x.fillStyle=cell.c||row.color||'#111';
+        const a=cell.a||c.a||'right';
+        pg.x.textAlign=a;
+        const tx = a==='left'?cx+Math.round(RP_PT(3)) : a==='center'?cx+c.w/2 : cx+c.w-Math.round(RP_PT(3));
+        pg.x.fillText(txt,tx,pg.y+rH*0.72);
+      }
+      cx+=c.w;
+    });
+    pg.y+=rH;
+  }
+  pg.y+=Math.round(RP_PT(6));
+  return pg;
+}
+
+// 集計欄（ラベル＋値の箱を3つずつ）
+function rpResultGrid(pages,pg,items){
+  const cols=3, cw=RP_CW/cols;
+  const lh=Math.round(RP_PT(8.5)), vh=Math.round(RP_PT(13)), rowH=lh+vh+Math.round(RP_PT(7));
+  for(let i=0;i<items.length;i+=cols){
+    if(!rpFits(pg,rowH)){ pg=rpNewPage(); pages.push(pg); }
+    items.slice(i,i+cols).forEach((it,j)=>{
+      const left=RP_ML+cw*j;
+      pg.x.fillStyle='#F7F8FA';
+      pg.x.fillRect(left,pg.y,cw-Math.round(RP_PT(4)),rowH-Math.round(RP_PT(3)));
+      pg.x.font=rpFont(7.5); pg.x.fillStyle='#666'; pg.x.textAlign='left';
+      pg.x.fillText(it[0],left+Math.round(RP_PT(5)),pg.y+lh+Math.round(RP_PT(1)));
+      pg.x.font=rpFont(11,true); pg.x.fillStyle=it[2]||'#111';
+      pg.x.fillText(it[1],left+Math.round(RP_PT(5)),pg.y+lh+vh);
+    });
+    pg.y+=rowH;
+  }
+  pg.y+=Math.round(RP_PT(4));
+  return pg;
+}
+
+function rpSignBoxes(pages,pg){
+  const h=Math.round(RP_PT(34)), cw=RP_CW/3;
+  if(!rpFits(pg,h+Math.round(RP_PT(8)))){ pg=rpNewPage(); pages.push(pg); }
+  pg.y+=Math.round(RP_PT(6));
+  for(let j=0;j<3;j++){
+    const left=RP_ML+cw*j+Math.round(RP_PT(3));
+    const w=cw-Math.round(RP_PT(6));
+    pg.x.strokeStyle='#999'; pg.x.lineWidth=1;
+    pg.x.strokeRect(left+0.5,pg.y+0.5,w,h);
+    pg.x.font=rpFont(8); pg.x.fillStyle='#666'; pg.x.textAlign='left';
+    pg.x.fillText(['作業者','検査者','承認'][j],left+Math.round(RP_PT(4)),pg.y+Math.round(RP_PT(10)));
+  }
+  pg.y+=h;
+  return pg;
+}
+
+// 成果表のページを作る。戻り値はキャンバスの配列。
+function buildReportPages(){
   const _pro=canUsePro();
-  const distTh=hasDistData()?'<th>距離 後/前(m)</th>':'';
-  const freeFooter=_pro?'':`
-<div class="sl-freenote">無料プランのため、下の1行が印刷されます。Proプランにすると表示されません。</div>
-<div class="sl-credit">この成果表は SiteLogger（水準測量 現場野帳）で作成されました　https://sitelogger.zui.works/</div>`;
-  const proj=document.getElementById('proj').value||'',date=document.getElementById('date').value||'',worker=document.getElementById('worker').value||'',wx=document.getElementById('wx').value;
-  const K=parseFloat(document.getElementById('k-corr').value)||0,kM=K/1000,sb=parseFloat(document.getElementById('bm-s').value)||0,eb=document.getElementById('bm-e').value;
+  const wd=hasDistData();
+  const proj=document.getElementById('proj').value||'';
+  const date=document.getElementById('date').value||'';
+  const worker=document.getElementById('worker').value||'';
+  const wx=document.getElementById('wx').value;
+  const K=parseFloat(document.getElementById('k-corr').value)||0, kM=K/1000;
+  const sb=parseFloat(document.getElementById('bm-s').value)||0;
+  const eb=document.getElementById('bm-e').value;
   const routeName=routes.find(r=>r.id===currentRouteId)?.name||'';
   const{sBS,sFS,diff,ce,cl,al,n}=getCalc();
-  const out=calcDir(rows),ret=calcDir(rowsReturn),hasRet=rowsReturn.some(r=>r.bs!==''||r.fs!=='');
-  // 点検タブと同じ許容値ロジックを使用（直接mm入力 or 係数式）。未設定時はnull。
-  const{korsa,best}=ofukuStats(out,ret);const n2=Math.max(out.n,ret.n),alMM=getTolMM(n2);
+  const out=calcDir(rows),ret=calcDir(rowsReturn);
+  const hasRet=rowsReturn.some(r=>r.bs!==''||r.fs!=='');
+  const{korsa,best}=ofukuStats(out,ret);
+  const n2=Math.max(out.n,ret.n), alMM=getTolMM(n2);
   const korsaOK=alMM!==null?Math.abs(korsa*1000)<=alMM:null;
-  const html=`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>成果表 ${esc(proj)}</title>
-<style>@page{size:A4;margin:15mm 18mm 20mm;}
-.sl-toolbar{position:fixed;top:0;left:0;right:0;z-index:9999;display:flex;align-items:center;gap:8px;padding:6px 10px;padding-top:calc(6px + env(safe-area-inset-top));background:rgba(24,95,165,0.96);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 2px 10px rgba(0,0,0,0.2);}
-.sl-toolbar button{border:none;border-radius:8px;font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:13px;font-weight:600;cursor:pointer;padding:0 14px;min-height:36px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
-.sl-btn-back{background:rgba(255,255,255,0.2);color:#fff;border:1px solid rgba(255,255,255,0.4)!important;}
-.sl-btn-print{background:#fff;color:#185FA5;}
-.sl-title{flex:1;min-width:0;color:rgba(255,255,255,0.9);font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.sl-toolbar-spacer{height:calc(50px + env(safe-area-inset-top));}
-@media print{.sl-toolbar,.sl-toolbar-spacer{display:none!important;}}
-*{box-sizing:border-box;}body{font-family:'Hiragino Sans','Meiryo',sans-serif;font-size:10pt;color:#111;margin:0;}
-/* 画面で見るときは、A4幅の表に合わせてページ全体が縮むのを避ける。
-   表だけを横スクロールにしておけば、上の操作欄は原寸のまま残る。
-   印刷のときは何も変えない（A4のレイアウトを崩さないため）。 */
-@media screen{
-  .sl-xscroll{overflow-x:auto;-webkit-overflow-scrolling:auto;margin-bottom:6pt;}
-  .sl-xscroll>table{margin-bottom:0;}
-}
-@media print{.sl-xscroll{overflow:visible!important;}}
-h1{font-size:14pt;text-align:center;margin-bottom:8pt;border-bottom:1.5pt solid #111;padding-bottom:4pt;}h2{font-size:10.5pt;margin:10pt 0 4pt;border-left:3pt solid #555;padding-left:5pt;}
-.ig{display:grid;grid-template-columns:repeat(3,1fr);gap:4pt;margin-bottom:10pt;border:0.5pt solid #aaa;padding:7pt;}.ig .lbl{font-size:7.5pt;color:#666;}.ig .val{font-size:9.5pt;font-weight:500;}
-table{border-collapse:collapse;width:100%;margin-bottom:8pt;font-size:9pt;}th{background:#ececec;border:0.5pt solid #888;padding:3pt 4pt;text-align:center;}td{border:0.5pt solid #888;padding:2pt 4pt;text-align:right;}td:first-child{text-align:left;}
-.rg{display:grid;grid-template-columns:repeat(3,1fr);gap:5pt;margin-bottom:8pt;}.ri{border:0.5pt solid #aaa;padding:4pt 7pt;}.ri .rl{font-size:7.5pt;color:#666;}.ri .rv{font-size:11pt;font-weight:500;margin-top:2pt;}.ok{color:#0a5c3e;}.ng{color:#8b1a1a;}
-.memo{border:0.5pt solid #aaa;padding:7pt;font-size:9.5pt;min-height:28pt;white-space:pre-wrap;}
-.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:8pt;margin-top:18pt;}.sbox{border:0.5pt solid #aaa;height:38pt;padding:3pt 5pt;font-size:8pt;color:#666;}
-.sl-credit{margin-top:14pt;padding-top:5pt;border-top:0.5pt solid #ccc;font-size:7.5pt;color:#888;text-align:center;letter-spacing:0.02em;}
-.sl-freenote{margin-top:14pt;padding:7pt 9pt;background:#FFF7E6;border:0.5pt solid #E8C97A;border-radius:4pt;font-size:8.5pt;color:#8a6d3b;}
-@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact;}.sl-freenote{display:none;}}</style></head><body>
-<div class="sl-toolbar">
-  <button class="sl-btn-back" onclick="window.close()">← 戻る</button>
-  <span class="sl-title">📄 成果表 PDF</span>
-  <button class="sl-btn-print" onclick="window.print()">🖨 印刷・PDF保存</button>
-</div>
-<div class="sl-toolbar-spacer"></div>
-<script>
-// 表はA4幅があるため、端末によってはページ全体が縮めて表示され、
-// 上の操作欄まで一緒に小さくなって押しづらくなる。
-// 操作欄だけは「いま見えている範囲」を基準に、原寸のまま置き直す。
-(function(){
-  var bar=document.querySelector('.sl-toolbar'), sp=document.querySelector('.sl-toolbar-spacer');
-  // 画面の表はそれぞれ横スクロールできる箱に入れる（印刷には影響しない）。
-  // このスクリプトは本文より前にあるので、読み込みが終わってから包む。
-  function wrapTables(){
-    try{
-      Array.prototype.forEach.call(document.querySelectorAll('body > table'),function(t){
-        var d=document.createElement('div'); d.className='sl-xscroll';
-        t.parentNode.insertBefore(d,t); d.appendChild(t);
-      });
-    }catch(e){}
-    if(typeof fit==='function')fit();
+
+  const pages=[];
+  let pg=rpNewPage(); pages.push(pg);
+
+  // 表題
+  pg.x.font=rpFont(16,true); pg.x.fillStyle='#111'; pg.x.textAlign='center';
+  pg.x.fillText('水準測量成果表',RP_W/2,pg.y+Math.round(RP_PT(16)));
+  pg.y+=Math.round(RP_PT(22));
+  pg.x.strokeStyle='#185FA5'; pg.x.lineWidth=Math.max(2,Math.round(RP_PT(1)));
+  pg.x.beginPath(); pg.x.moveTo(RP_ML,pg.y); pg.x.lineTo(RP_W-RP_MR,pg.y); pg.x.stroke();
+  pg.y+=Math.round(RP_PT(10));
+
+  pg=rpMetaGrid(pages,pg,[
+    ['路線名',routeName||'—'],['作業名',proj||'—'],['測量日',date||'—'],
+    ['担当者',worker||'—'],['天候',wx||'—'],['器差K',K?K.toFixed(3)+' mm':'—'],
+    ['起点BM',sb.toFixed(3)+' m'],['終点BM',eb?parseFloat(eb).toFixed(3)+' m':'—'],
+    ['測点/FS数',rows.length+'/'+n]
+  ]);
+
+  // 観測記録の表
+  const obsCols = wd
+    ? [{t:'測点',w:Math.round(RP_CW*0.139),a:'left'},{t:'BS(m)',w:Math.round(RP_CW*0.109)},
+       {t:'FS(m)',w:Math.round(RP_CW*0.109)},{t:'IS(m)',w:Math.round(RP_CW*0.109)},
+       {t:'IH(m)',w:Math.round(RP_CW*0.120)},{t:'GH(m)',w:Math.round(RP_CW*0.120)},
+       {t:'距離 後/前(m)',w:Math.round(RP_CW*0.124)},{t:'GPS',w:Math.round(RP_CW*0.170)}]
+    : [{t:'測点',w:Math.round(RP_CW*0.153)},{t:'BS(m)',w:Math.round(RP_CW*0.120)},
+       {t:'FS(m)',w:Math.round(RP_CW*0.120)},{t:'IS(m)',w:Math.round(RP_CW*0.120)},
+       {t:'IH(m)',w:Math.round(RP_CW*0.131)},{t:'GH(m)',w:Math.round(RP_CW*0.131)},
+       {t:'GPS',w:Math.round(RP_CW*0.225)}];
+  if(!wd)obsCols[0].a='left';
+
+  const obsBody=(arr,startGH,color)=>{
+    const gh=calcGH(arr,startGH,kM);
+    return arr.map((r,i)=>{
+      const{ihD,ghV,isFS}=gh[i];
+      const gps=r.lat!=null?(r.lat.toFixed(6)+', '+r.lon.toFixed(6)):'';
+      const cells=[{t:r.point||'',a:'left'},
+        {t:r.bs!==''?parseFloat(r.bs).toFixed(3):''},
+        {t:r.fs!==''?parseFloat(r.fs).toFixed(3):''},
+        {t:r.is_!==''?parseFloat(r.is_).toFixed(3):''},
+        {t:ihD},{t:ghV!==''?parseFloat(ghV).toFixed(3):''}];
+      if(wd)cells.push({t:(r.distBs?parseFloat(r.distBs).toFixed(1):'')
+        +((r.distBs&&r.distFs)?' / ':'')
+        +(r.distFs?parseFloat(r.distFs).toFixed(1):''),sm:true,c:'#555'});
+      cells.push({t:gps,sm:true,c:'#555',a:'center'});
+      return {cells,color:isFS?color:'#111'};
+    });
+  };
+
+  pg=rpHeading(pages,pg,'往路観測記録',Math.round(RP_PT(13))+Math.round(RP_PT(12))*2);
+  pg=rpTable(pages,pg,obsCols,obsBody(rows,sb,'#185FA5'));
+
+  if(hasRet){
+    const lbl=getRetDir()==='loop'?'（ループ BM1→…→BM1）'
+      :(retSameDir()?'（同順 BM1→…→BM2）':'（逆順 BM2→…→BM1）');
+    pg=rpHeading(pages,pg,'復路観測記録'+lbl,Math.round(RP_PT(13))+Math.round(RP_PT(12))*2);
+    pg=rpTable(pages,pg,obsCols,obsBody(rowsReturn,retStartBM(),'#D97706'));
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',wrapTables);
-  else wrapTables();
-  var vv=window.visualViewport;
-  if(!bar||!vv)return;
-  bar.style.transformOrigin='0 0';
-  // いまページが何倍で表示されているかを求める。
-  // visualViewport.scale は端末によって最初の縮小を返さないことがあるので、
-  // 「画面の幅 ÷ 見えている範囲の幅」でも測り、小さいほう（＝より縮んでいる
-  // と判断できるほう）を採る。どちらも取れなければ等倍として何もしない。
-  function pageScale(){
-    var s1=vv.scale||1;
-    var s2=(window.screen&&window.screen.width&&vv.width)?(window.screen.width/vv.width):1;
-    var s=Math.min(s1,s2);
-    if(!isFinite(s)||s<=0)return 1;
-    return Math.max(0.2,Math.min(3,s));
-  }
-  function fit(){
-    var s=pageScale();
-    if(Math.abs(s-1)<0.02){                 // ほぼ等倍のときは何もしない
-      bar.style.width=''; bar.style.transform='';
+
+  pg=rpHeading(pages,pg,'集計・点検',Math.round(RP_PT(28)));
+  pg=rpResultGrid(pages,pg,[
+    ['ΣBS',sBS.toFixed(3)+' m'],['ΣFS',sFS.toFixed(3)+' m'],['ΣBS－ΣFS',diff.toFixed(3)+' m'],
+    ['実測終点BM',ce.toFixed(3)+' m'],['既知終点BM',eb?parseFloat(eb).toFixed(3)+' m':'—'],
+    ['閉合差',cl!==null?(rpMM(cl*1000)+' mm'):'—',
+      cl!==null?(Math.abs(cl)<=al?'#0A5C3E':'#8B1A1A'):'#111']
+  ]);
+
+  if(hasRet){
+    const cmp=[{t:'項目',w:Math.round(RP_CW*0.30),a:'left'},
+               {t:isLoopRoute()?'1周目':'往路',w:Math.round(RP_CW*0.22)},
+               {t:isLoopRoute()?'2周目':'復路',w:Math.round(RP_CW*0.22)},
+               {t:'判定',w:Math.round(RP_CW*0.26),a:'center'}];
+    if(isLoopRoute()){
+      pg=rpHeading(pages,pg,'周回の比較',Math.round(RP_PT(13))+Math.round(RP_PT(12))*2);
+      pg=rpTable(pages,pg,cmp,[
+        {cells:[{t:'総高低差(m)',a:'left'},{t:rpMM(out.diff,4)},{t:rpMM(ret.diff,4)},{t:''}]},
+        {cells:[{t:'往復較差',a:'left'},{t:'ループのため判定しません',a:'center',sm:true},{t:''},
+                {t:'環閉合差と測点別比較で確認',a:'center',sm:true,b:true}]}
+      ]);
     }else{
-      // 画面上の大きさが等倍のときと同じになるよう、逆向きに拡大する
-      bar.style.width=(vv.width*s)+'px';
-      bar.style.transform='translate('+vv.offsetLeft+'px,'+vv.offsetTop+'px) scale('+(1/s)+')';
+      const col=korsaOK===null?'#111':(korsaOK?'#0A5C3E':'#8B1A1A');
+      pg=rpHeading(pages,pg,'往復比較',Math.round(RP_PT(13))+Math.round(RP_PT(12))*2);
+      pg=rpTable(pages,pg,cmp,[
+        {cells:[{t:'総高低差(m)',a:'left'},{t:rpMM(out.diff,4)},{t:rpMM(ret.diff,4)},{t:''}]},
+        {cells:[{t:'往復較差',a:'left'},{t:rpMM(korsa*1000)+' mm',a:'center',b:true,c:col},{t:''},
+                {t:korsaOK===null?'許容値未入力':(korsaOK?'合格 ✓':'不合格 ✗'),a:'center',b:true,c:col}]},
+        {cells:[{t:'許容較差',a:'left'},{t:alMM!==null?('±'+alMM.toFixed(0)+' mm'):'—',a:'center'},{t:''},{t:''}]},
+        {cells:[{t:'最確値',a:'left'},{t:rpMM(best,4)+' m',a:'center',b:true},{t:''},{t:''}]}
+      ]);
     }
-    if(sp)sp.style.height=(bar.getBoundingClientRect().height||50)+'px';
   }
-  // 指で動かしている間は毎フレーム1回だけ置き直す（追従のカクつきを抑える）
-  var tick=false;
-  function onVV(){
-    if(tick)return; tick=true;
-    requestAnimationFrame(function(){ tick=false; fit(); });
+
+  // 現場メモ
+  pg=rpHeading(pages,pg,'現場メモ',Math.round(RP_PT(26)));
+  const memo=document.getElementById('memo').value||'（記録なし）';
+  const lh=Math.round(RP_PT(13));
+  const probe=document.createElement('canvas').getContext('2d');
+  probe.font=rpFont(9);
+  let nLines=0;
+  memo.split('\n').forEach(para=>{
+    let cur='',cnt=1;
+    for(const ch of para){
+      if(probe.measureText(cur+ch).width>RP_CW-Math.round(RP_PT(10))&&cur){cnt++;cur=ch;}
+      else cur+=ch;
+    }
+    nLines+=cnt;
+  });
+  const memoH=Math.max(lh*2,lh*nLines)+Math.round(RP_PT(8));
+  if(!rpFits(pg,memoH)){ pg=rpNewPage(); pages.push(pg); }
+  pg.x.strokeStyle='#D2D2D7'; pg.x.lineWidth=1;
+  pg.x.strokeRect(RP_ML+0.5,pg.y+0.5,RP_CW,memoH);
+  rpWrap(pg.x,memo,RP_ML+Math.round(RP_PT(5)),pg.y+Math.round(RP_PT(2)),
+         RP_CW-Math.round(RP_PT(10)),lh,rpFont(9),'#111');
+  pg.y+=memoH;
+
+  pg=rpSignBoxes(pages,pg);
+
+  // 無料プランの表示（Proでは入らない）
+  if(!_pro){
+    const h=Math.round(RP_PT(11));
+    if(!rpFits(pg,h*2+Math.round(RP_PT(10)))){ pg=rpNewPage(); pages.push(pg); }
+    pg.y+=Math.round(RP_PT(8));
+    pg.x.font=rpFont(7.5); pg.x.fillStyle='#999'; pg.x.textAlign='center';
+    pg.x.fillText('無料プランのため、下の1行が入ります。Proプランにすると表示されません。',RP_W/2,pg.y+h*0.8);
+    pg.y+=h;
+    pg.x.font=rpFont(8); pg.x.fillStyle='#777';
+    pg.x.fillText('この成果表は SiteLogger（水準測量 現場野帳）で作成されました　https://sitelogger.zui.works/',RP_W/2,pg.y+h*0.8);
+    pg.y+=h;
   }
-  vv.addEventListener('resize',onVV);
-  vv.addEventListener('scroll',onVV);
-  window.addEventListener('orientationchange',function(){setTimeout(fit,300);});
-  fit();
-})();
-<\/script>
-<h1>水準測量成果表</h1>
-<div class="ig"><div><div class="lbl">路線名</div><div class="val">${esc(routeName)}</div></div><div><div class="lbl">作業名</div><div class="val">${esc(proj)}</div></div><div><div class="lbl">測量日</div><div class="val">${esc(date)}</div></div><div><div class="lbl">担当者</div><div class="val">${esc(worker)}</div></div><div><div class="lbl">天候</div><div class="val">${esc(wx)}</div></div><div><div class="lbl">器差K</div><div class="val">${K?K.toFixed(3)+' mm':'—'}</div></div><div><div class="lbl">起点BM</div><div class="val">${sb.toFixed(3)} m</div></div><div><div class="lbl">終点BM</div><div class="val">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div><div class="lbl">測点/FS数</div><div class="val">${rows.length}/${n}</div></div></div>
-<h2>往路観測記録</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rows,sb,kM,'#185FA5')}</tbody></table>
-${hasRet?`<h2>復路観測記録${getRetDir()==='loop'?'（ループ BM1→…→BM1）':(retSameDir()?'（同順 BM1→…→BM2）':'（逆順 BM2→…→BM1）')}</h2><table><thead><tr><th>測点</th><th>BS(m)</th><th>FS(m)</th><th>IS(m)</th><th>IH(m)</th><th>GH(m)</th>${distTh}<th>GPS</th></tr></thead><tbody>${buildObsTblHTML(rowsReturn,retStartBM(),kM,'#d97706')}</tbody></table>`:''}
-<h2>集計・点検</h2><div class="rg"><div class="ri"><div class="rl">ΣBS</div><div class="rv">${sBS.toFixed(3)} m</div></div><div class="ri"><div class="rl">ΣFS</div><div class="rv">${sFS.toFixed(3)} m</div></div><div class="ri"><div class="rl">ΣBS－ΣFS</div><div class="rv">${diff.toFixed(3)} m</div></div><div class="ri"><div class="rl">実測終点BM</div><div class="rv">${ce.toFixed(3)} m</div></div><div class="ri"><div class="rl">既知終点BM</div><div class="rv">${eb?parseFloat(eb).toFixed(3)+' m':'—'}</div></div><div class="ri"><div class="rl">閉合差</div><div class="rv ${cl!==null?(Math.abs(cl)<=al?'ok':'ng'):''}">${cl!==null?((cl*1000).toFixed(1)+' mm'):'—'}</div></div></div>
-${!hasRet?'':(isLoopRoute()
-  ? `<h2>周回の比較</h2><table><thead><tr><th style="text-align:left;">項目</th><th>1周目</th><th>2周目</th><th>判定</th></tr></thead><tbody><tr><td>総高低差(m)</td><td>${out.diff.toFixed(4)}</td><td>${ret.diff.toFixed(4)}</td><td></td></tr><tr><td>往復較差</td><td colspan="2" style="text-align:center;">ループのため判定しません</td><td style="font-weight:500;">環閉合差と測点別比較で確認</td></tr></tbody></table>`
-  : `<h2>往復比較</h2><table><thead><tr><th style="text-align:left;">項目</th><th>往路</th><th>復路</th><th>判定</th></tr></thead><tbody><tr><td>総高低差(m)</td><td>${out.diff.toFixed(4)}</td><td>${ret.diff.toFixed(4)}</td><td></td></tr><tr><td>往復較差</td><td colspan="2" style="text-align:center;font-weight:500;${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}">${(korsa*1000).toFixed(1)} mm</td><td style="${korsaOK===null?'':(korsaOK?'color:#0a5c3e;':'color:#8b1a1a;')}font-weight:500;">${korsaOK===null?'許容値未入力':(korsaOK?'合格 ✓':'不合格 ✗')}</td></tr><tr><td>許容較差</td><td colspan="2" style="text-align:center;">${alMM!==null?'±'+alMM.toFixed(0)+' mm':'—'}</td><td></td></tr><tr><td>最確値</td><td colspan="2" style="text-align:center;font-weight:500;font-size:11pt;">${best.toFixed(4)} m</td><td></td></tr></tbody></table>`)}
-<h2>現場メモ</h2><div class="memo">${esc(document.getElementById('memo').value||'（記録なし）')}</div>
-<div class="sign"><div class="sbox">作業者</div><div class="sbox">検査者</div><div class="sbox">承認</div></div>
-${freeFooter}
-</body></html>`;
-  const w=window.open('','_blank');if(!w){alert('ポップアップを許可してください');return;}
-  w.document.write(html);w.document.close();w.focus();setTimeout(()=>w.print(),700);
+
+  // ページ番号
+  pages.forEach((p,i)=>{
+    p.x.font=rpFont(8); p.x.fillStyle='#888'; p.x.textAlign='center';
+    p.x.fillText((i+1)+' / '+pages.length,RP_W/2,RP_H-RP_PX(9));
+  });
+
+  return pages.map(p=>p.c);
 }
+
+function reportPdfBlob(){
+  const cs=buildReportPages();
+  return buildImagePdf(cs.map(c=>({jpeg:dataUrlToBytes(c.toDataURL('image/jpeg',0.9)),w:c.width,h:c.height})));
+}
+
+async function printReport(){
+  // 成果表PDFは無料プランでも出せる（一連の流れを最後まで体験してもらうため）。
+  // 無料の場合のみ、末尾に控えめな作成元の表示が入る。
+  const btn=document.getElementById('btn-pdf');
+  const org=btn?btn.textContent:'';
+  if(btn){btn.textContent='作成中…';btn.disabled=true;}
+  try{
+    saveCurrentState();
+    const blob=reportPdfBlob();
+    const name=outName('成果表','pdf');
+    const file=new File([blob],name,{type:'application/pdf'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})&&navigator.share){
+      try{ await navigator.share({title:'水準測量成果表',files:[file]}); return; }
+      catch(e){ if(e&&e.name==='AbortError')return; }
+    }
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=name;document.body.appendChild(a);a.click();
+    document.body.removeChild(a);
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }catch(e){
+    alert('PDFを作成できませんでした。もう一度お試しください。');
+  }finally{
+    if(btn){btn.textContent=org;btn.disabled=false;}
+  }
+}
+
 // ===== スケッチPDF =====
 // iPhoneをホーム画面のアイコンから起動した場合、別ウィンドウを開いて
 // window.print() を呼んでも何も起きない。印刷画面に頼るのをやめ、

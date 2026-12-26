@@ -1643,29 +1643,99 @@ function defineTests(){
     });
   });
 
-  group('PDF画面の操作ボタン', () => {
-    check('戻る・印刷のボタンの大きさが指定されている', async () => {
-      // 成果表PDF・スケッチPDFは別ウィンドウに書き出すため、生成元のCSSを確かめる
+  group('PDF出力', () => {
+    // 成果表もスケッチも、印刷画面を使わずPDFそのものを組み立てる。
+    // iPhoneをホーム画面から起動すると window.print() が無視されるため。
+    check('印刷画面に頼っていない', async () => {
       const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
-      const hits = src.match(/\.sl-toolbar button\{[^}]*\}/g) || [];
-      eq(hits.length, 1, '成果表PDFの1か所（スケッチはPDFを直接作るため操作欄なし）');
-      // 画面が縮小表示されても、この高さが画面上の実寸として保たれる
-      hits.forEach((css, i) => {
-        const m = css.match(/min-height:(\d+)px/);
-        const h = m ? parseInt(m[1], 10) : 0;
-        ok(h >= 34 && h <= 44, (i ? 'スケッチ' : '成果表') + 'PDF：' + h + 'px');
-      });
+      // 行コメントを除いてから数える（説明文の中に window.print() と書いてあるため）
+      const code = src.split('\n').map(l => l.replace(/^\s*\/\/.*$/, '')).join('\n');
+      eq((code.match(/window\.print\(\)/g) || []).length, 0, 'window.printを呼ぶ箇所');
+      eq((code.match(/\bw\.print\(/g) || []).length, 0, '別ウィンドウのprintを呼ぶ箇所');
+      eq((src.match(/\.sl-toolbar/g) || []).length, 0, '別ウィンドウ用の操作欄');
+      for (const fn of ['printReport', 'printSketch']) {
+        const at = src.indexOf('async function ' + fn);
+        ok(at > 0, fn + ' が非同期関数として定義されている');
+        const body = src.slice(at, src.indexOf('\n}', at) + 2);
+        ok(body.indexOf('window.open') < 0, fn + ' が別ウィンドウを開かない');
+        ok(body.indexOf('navigator.share') >= 0, fn + ' が共有シートを使う');
+        ok(body.indexOf('a.download') >= 0, fn + ' が共有できないときは保存に回る');
+      }
     });
 
-    check('ページが縮小表示されても操作欄だけは原寸に戻す', async () => {
-      // A4幅の表に合わせてページ全体が縮むと、操作欄まで一緒に小さくなる。
-      // 「見えている範囲」を基準に逆向きへ拡大して、押せる大きさを保っている。
+    check('成果表がA4のPDFになる', async () => {
+      const r = await W.eval(`(async()=>{
+        const b=reportPdfBlob();
+        const u=new Uint8Array(await b.arrayBuffer());
+        let s='';for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);
+        const m=s.match(/startxref\\s+(\\d+)/);
+        const pos=m?parseInt(m[1],10):-1;
+        return {type:b.type, n:u.length,
+                head:s.slice(0,8), eof:s.indexOf('%%EOF')>=0,
+                a4:(s.match(/MediaBox\\[0 0 595\\.28 841\\.89\\]/g)||[]).length,
+                pages:(s.match(/\\/Type\\/Page[^s]/g)||[]).length,
+                atXref:s.substr(pos,4)};
+      })()`);
+      eq(r.type, 'application/pdf', 'MIMEタイプ');
+      eq(r.head, '%PDF-1.4', '先頭');
+      ok(r.eof, '末尾に %%EOF');
+      ok(r.n > 5000, '中身がある：' + r.n + 'バイト');
+      ok(r.pages >= 1, 'ページがある：' + r.pages);
+      eq(r.a4, r.pages, '全ページがA4縦');
+      eq(r.atXref, 'xref', '相互参照表の位置が合っている');
+    });
+
+    check('行が多いとページが増え、見出しが取り残されない', async () => {
+      const r = await W.eval(`(()=>{
+        const keepR=rows, keepRet=rowsReturn;
+        const mk=i=>({id:i,point:'No.'+i,bs:'1.000',fs:'0.800',is_:'',
+          distBs:'25.0',distFs:'24.0',lat:35.1,lon:139.1,acc:5,photo:null});
+        rows=Array.from({length:60},(_,i)=>mk(i+1));
+        rowsReturn=Array.from({length:60},(_,i)=>mk(i+1));
+        const many=buildReportPages().length;
+        rows=[mk(1)];rowsReturn=[];
+        const few=buildReportPages().length;
+        rows=keepR;rowsReturn=keepRet;
+        return {many,few};
+      })()`);
+      ok(r.many > 1, '60行×2方向で複数ページ：' + r.many + 'ページ');
+      eq(r.few, 1, '1行なら1ページ');
+      // 見出しだけが前ページに残らないこと（見出しの下に表2行ぶんの余白を要求している）
       const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
-      const hits = src.match(/function pageScale\(\)/g) || [];
-      eq(hits.length, 1, '成果表PDFの1か所（スケッチはPDFを直接作るため操作欄なし）');
-      ok(src.indexOf('window.screen.width/vv.width') >= 0,
-         'visualViewport.scale を返さない端末でも縮小を測れる');
-      ok(src.indexOf("scale('+(1/s)+')") >= 0, '逆向きの拡大を当てている');
+      ok(/rpHeading\(pages,pg,'往路観測記録',/.test(src), '表の前の見出しに必要な高さを渡している');
+      ok(/rpHeading\(pages,pg,'復路観測記録'\+lbl,/.test(src), '復路の見出しも同様');
+    });
+
+    check('空の路線でもPDFが作れる', async () => {
+      const r = await W.eval(`(()=>{
+        const keepR=rows, keepRet=rowsReturn;
+        rows=[];rowsReturn=[];
+        let n=-1,err='';
+        try{ n=buildReportPages().length; }catch(e){ err=e.message; }
+        rows=keepR;rowsReturn=keepRet;
+        return {n,err};
+      })()`);
+      eq(r.err, '', '例外が出ない');
+      eq(r.n, 1, '1ページできる');
+    });
+
+    check('マイナス0.0と表示しない', async () => {
+      eq(await W.eval('rpMM(-0.0000001)'), '0.0', 'ごく小さいマイナス');
+      eq(await W.eval('rpMM(-0.04)'), '0.0', '四捨五入で0になるマイナス');
+      eq(await W.eval('rpMM(-0.2)'), '-0.2', '0でないマイナスはそのまま');
+      eq(await W.eval('rpMM(-0.00001,4)'), '0.0000', '桁を指定した場合');
+    });
+
+    check('成果表の数値がアプリの計算と一致する', async () => {
+      // PDFは画像なので中の文字は読めない。代わりに、PDFが使っている
+      // 計算（calcGH）とアプリの表示が同じ関数であることを確かめる。
+      const src = await fetch('index.html?t=' + Date.now()).then(r => r.text());
+      const at = src.indexOf('function buildReportPages');
+      const body = src.slice(at, src.indexOf('\nfunction reportPdfBlob', at));
+      ok(body.indexOf('calcGH(arr,startGH,kM)') >= 0, '観測表はcalcGHで計算している');
+      ok(body.indexOf('retStartBM()') >= 0, '復路は向きに応じた開始BMを使っている');
+      ok(body.indexOf('getCalc()') >= 0, '集計はgetCalcを使っている');
+      ok(body.indexOf('ofukuStats(out,ret)') >= 0, '往復較差はofukuStatsを使っている');
     });
   });
 
